@@ -230,37 +230,72 @@ jobs:
             --xiaomi-dts "$EXT_DIR/xiaomi-dts" \
             --out-soc-fragment "$EXT_DIR/sun_dada_6.12.fragment"
 
-      - name: Stage 4 — Build SM8750 SoC & Xiaomi dada Hardware Drivers (KBUILD_MIXED_TREE)
+      - name: Stage 4 — Build Full SM8750 SoC (KBUILD_MIXED_TREE) & Xiaomi dada Hardware Drivers
         run: |
           set -euo pipefail
           EXT_DIR="${RUNNER_TEMP}/ext"
           mkdir -p out_soc dist/soc_modules dist/logs
 
-          # Overlay dodge-qcom + dada_drivers onto a combined SoC source view backed by GKI 6.12.119
-          SOC_SRC="${RUNNER_TEMP}/soc_merged"
+          # 4a. Run Dodge-CLO SM8750 KBUILD_MIXED_TREE SoC modules build (WALT, clk, pinctrl, interconnect, ufs, gunyah, thermal, qrtr, haptics, dada drivers)
+          SOC_SRC="${RUNNER_TEMP}/soc_mixed"
           rm -rf "$SOC_SRC"
           cp -al "$GITHUB_WORKSPACE" "$SOC_SRC"
           rm -rf "$SOC_SRC/out_gki" "$SOC_SRC/out_soc" "$SOC_SRC/dist" "$SOC_SRC/.git"
-          # Overlay dodge-qcom files cleanly without clobbering core GKI top-level Makefile/Kconfig
-          rsync -a \
-            --exclude='.git' \
-            --exclude='Makefile' \
-            --exclude='Kconfig' \
-            --exclude='drivers/Makefile' \
-            --exclude='kernel/Makefile' \
-            --exclude='drivers/misc/Kconfig' \
-            --exclude='drivers/misc/Makefile' \
-            --exclude='drivers/gpio/Kconfig' \
-            --exclude='drivers/gpio/Makefile' \
-            --exclude='drivers/power/supply/Kconfig' \
-            --exclude='drivers/power/supply/Makefile' \
-            --exclude='drivers/input/misc/Kconfig' \
-            --exclude='drivers/input/misc/Makefile' \
-            --exclude='drivers/thermal/qcom/Kconfig' \
-            --exclude='drivers/thermal/qcom/Makefile' \
+          # Overlay dodge-qcom drivers/headers/Kconfig.msm while keeping GKI root Kconfig & sourcing Kconfig.msm
+          rsync -a --exclude='.git' --exclude='Makefile' --exclude='Kconfig' \
+            --exclude='drivers/Makefile' --exclude='kernel/Makefile' --exclude='sound/Makefile' --exclude='net/Makefile' \
             "$EXT_DIR/dodge-qcom/" "$SOC_SRC/"
+          # Append dodge-qcom Kconfig.msm & subdir Makefiles cleanly
+          if ! grep -q 'Kconfig.msm' "$SOC_SRC/Kconfig"; then
+            echo 'source "Kconfig.msm"' >> "$SOC_SRC/Kconfig"
+          fi
+          # Merge sub-makefiles for WALT & QCOM SoC drivers
+          python3 - <<'PY'
+          import os
+          from pathlib import Path
+          soc = Path(os.environ["RUNNER_TEMP"]) / "soc_mixed"
+          dq = Path(os.environ["RUNNER_TEMP"]) / "ext/dodge-qcom"
+          for rel in ("drivers/Makefile", "kernel/Makefile", "sound/Makefile"):
+              src_mk = dq / rel
+              dst_mk = soc / rel
+              if src_mk.exists() and dst_mk.exists():
+                  existing = set(l.strip() for l in dst_mk.read_text().splitlines())
+                  add = [l for l in src_mk.read_text().splitlines()
+                         if l.strip() and not l.strip().startswith("#") and l.strip() not in existing]
+                  if add:
+                      dst_mk.write_text(dst_mk.read_text().rstrip() + "\n\n# Dodge-CLO SM8750 SoC\n" + "\n".join(add) + "\n")
+          # Ensure KCONFIG_EXT_PREFIX resolves cleanly inside unified SOC_SRC
+          km = soc / "Kconfig.msm"
+          if km.exists():
+              km.write_text(km.read_text().replace("$(KCONFIG_EXT_PREFIX)", ""))
+          for kc in (soc / "drivers").rglob("Kconfig*"):
+              t = kc.read_text(errors="replace")
+              if "$(KCONFIG_EXT_PREFIX)" in t:
+                  kc.write_text(t.replace("$(KCONFIG_EXT_PREFIX)", ""))
+          PY
 
-          # Build critical Xiaomi dada drivers directly as OOT/in-tree modules against out_gki + dodge-qcom headers
+          cp out_gki/.config out_soc/.config
+          KCONFIG_CONFIG=out_soc/.config "$SOC_SRC/scripts/kconfig/merge_config.sh" -m -O out_soc \
+            out_soc/.config "$EXT_DIR/sun_dada_6.12.fragment" || true
+          SOC_MAKE=(
+            -C "$SOC_SRC"
+            O="$GITHUB_WORKSPACE/out_soc"
+            KBUILD_MIXED_TREE="$GITHUB_WORKSPACE/out_gki"
+            ARCH=arm64 LLVM=1 LLVM_IAS=1
+            CROSS_COMPILE=aarch64-linux-gnu-
+            LOCALVERSION=
+            KCFLAGS="-mgeneral-regs-only -Wno-error"
+            KBUILD_MODPOST_WARN=1
+          )
+          make "${SOC_MAKE[@]}" olddefconfig 2>&1 | tee dist/logs/stage4a_soc_olddefconfig.log || true
+          make -k -j"$(nproc)" "${SOC_MAKE[@]}" modules 2>&1 | tee dist/logs/stage4a_soc_mixed.log || true
+          find out_soc -name '*.ko' -exec cp {} dist/soc_modules/ \;
+          if [ -f out_soc/Module.symvers ] && [ -s out_soc/Module.symvers ]; then
+            cp out_soc/Module.symvers dist/logs/stage4a_soc_mixed.symvers
+          fi
+          echo "Stage 4a mixed SoC .ko count: $(ls dist/soc_modules/*.ko 2>/dev/null | wc -l)"
+
+          # 4b. Guarantee standalone build of all critical Xiaomi dada hardware drivers against out_gki + dodge-qcom headers
           python3 - <<'PY'
           import os, shutil, subprocess, json
           from pathlib import Path
@@ -271,6 +306,8 @@ jobs:
           dist_soc = Path(os.environ["GITHUB_WORKSPACE"]) / "dist/soc_modules"
           logs = Path(os.environ["GITHUB_WORKSPACE"]) / "dist/logs"
           symvers = [kout / "Module.symvers"]
+          if (logs / "stage4a_soc_mixed.symvers").exists():
+              symvers.append(logs / "stage4a_soc_mixed.symvers")
 
           inc_flags = (
               f"-mgeneral-regs-only "
@@ -281,7 +318,6 @@ jobs:
               f"-Wno-error"
           )
 
-          # Standalone dada hardware drivers built cleanly against out_gki + dodge-qcom headers
           dada_targets = [
               ("hwid", dq / "drivers/misc/hwid", "obj-m += hwid.o\n"),
               ("hl7603", dq / "drivers/misc", "obj-m += hl7603.o\n"),
@@ -309,7 +345,6 @@ jobs:
                   if work_dir.exists():
                       shutil.rmtree(work_dir)
                   work_dir.mkdir(parents=True)
-                  # Copy C/H files needed in directory
                   for f in mdir.glob("*.[ch]"):
                       shutil.copy2(f, work_dir / f.name)
                   (work_dir / "Kbuild").write_text(custom_kbuild + f"ccflags-y += {inc_flags}\n")
@@ -347,38 +382,56 @@ jobs:
                   print(f"[FAIL] {name} rc={res.returncode}")
 
           (dist_soc / "soc_build_manifest.json").write_text(json.dumps(manifest, indent=2))
-          print(f"Stage 4 dada drivers summary: built={len(manifest['built'])}, failed={len(manifest['failed'])}")
+          print(f"Stage 4b dada drivers summary: built={len(manifest['built'])}, failed={len(manifest['failed'])}, total_soc_ko={len(list(dist_soc.glob('*.ko')))}")
           PY
 
-      - name: Stage 5 — Build Xiaomi OOT Modules, DCM (port-6.12.119) & dada Devicetrees
+      - name: Stage 5 — Build Dodge QCOM OOT Techpacks, Xiaomi OOT, DCM (port-6.12.119) & dada DTS
         run: |
           set -euo pipefail
           EXT_DIR="${RUNNER_TEMP}/ext"
           mkdir -p dist/oot_modules dist/dcm_modules dist/dts dist/logs
 
-          # 5a. Build Xiaomi standalone OOT modules (touch-driver, st nfc/eSE, nxp nfc)
+          # 5a. Build Dodge 6.12 QCOM techpacks + Xiaomi standalone OOT modules
           python3 - <<'PY'
           import os, shutil, subprocess, json
           from pathlib import Path
 
           ext = Path(os.environ["RUNNER_TEMP"]) / "ext"
+          dm = ext / "dodge-mods/qcom/opensource"
           xm = ext / "xiaomi-mods"
           dq = ext / "dodge-qcom"
           kout = Path(os.environ["GITHUB_WORKSPACE"]) / "out_gki"
           dist_oot = Path(os.environ["GITHUB_WORKSPACE"]) / "dist/oot_modules"
           logs = Path(os.environ["GITHUB_WORKSPACE"]) / "dist/logs"
-          symvers = [kout / "Module.symvers"] + sorted(logs.glob("stage4_*.symvers"))
+          symvers = [kout / "Module.symvers"] + sorted(logs.glob("stage4*.symvers"))
 
-          inc_flags = f"-mgeneral-regs-only -I{dq}/include -I{dq}/include/uapi -Wno-error"
+          inc_flags = f"-mgeneral-regs-only -I{dq}/include -I{dq}/include/uapi -I{dm}/mm-drivers/hw_fence/include -Wno-error"
           oot_targets = [
-              ("xiaomi_touch", xm / "xiaomi/touch-driver/xiaomi"),
-              ("synaptics_tcm2", xm / "xiaomi/touch-driver/o2"),
-              ("stm_nfc_i2c", xm / "st/opensource/driver"),
-              ("stm_st54se_gpio", xm / "st/opensource/eSE-driver"),
-              ("nxp_nci", xm / "nxp/opensource/driver"),
+              # Dodge 6.12 QCOM core techpacks (ordered by symbol dependencies)
+              ("qcom_fingerprint", dm / "fingerprint", []),
+              ("qcom_securemsm", dm / "securemsm-kernel", ["CONFIG_ARCH_SUN=y", f"SSG_MODULE_ROOT={dm}/securemsm-kernel"]),
+              ("qcom_spu", dm / "spu-kernel", ["CONFIG_ARCH_SUN=y"]),
+              ("qcom_mmrm", dm / "mmrm-driver", ["CONFIG_ARCH_SUN=y"]),
+              ("qcom_dsp", dm / "dsp-kernel", ["CONFIG_ARCH_SUN=y", f"DSP_ROOT={dm}/dsp-kernel"]),
+              ("qcom_synx", dm / "synx-kernel", ["CONFIG_ARCH_SUN=y", f"SYNX_ROOT={dm}/synx-kernel"]),
+              ("qcom_graphics", dm / "graphics-kernel", ["CONFIG_ARCH_SUN=y", f"KGSL_PATH={dm}/graphics-kernel"]),
+              ("qcom_video", dm / "video-driver", ["CONFIG_ARCH_SUN=y", f"VIDEO_ROOT={dm}/video-driver"]),
+              ("qcom_eva", dm / "eva-kernel", ["CONFIG_ARCH_SUN=y", f"EVA_ROOT={dm}/eva-kernel"]),
+              ("qcom_display", dm / "display-drivers", ["CONFIG_ARCH_SUN=y", f"DISPLAY_ROOT={dm}/display-drivers"]),
+              ("qcom_camera", dm / "camera-kernel", ["CONFIG_ARCH_SUN=y", f"CAMERA_KERNEL_ROOT={dm}/camera-kernel"]),
+              ("qcom_audio", dm / "audio-kernel", ["CONFIG_ARCH_SUN=y", f"AUDIO_ROOT={dm}/audio-kernel"]),
+              ("qcom_bt", dm / "bt-kernel", ["CONFIG_ARCH_SUN=y", f"BT_ROOT={dm}/bt-kernel"]),
+              ("qcom_dataipa", dm / "dataipa", ["CONFIG_ARCH_SUN=y"]),
+              ("qcom_wlan", dm / "wlan/qcacld-3.0", ["CONFIG_ARCH_SUN=y", "CONFIG_CNSS_OUT_OF_TREE=y", "WLAN_ROOT=" + str(dm / "wlan/qcacld-3.0")]),
+              # Xiaomi standalone OOT modules
+              ("xiaomi_touch", xm / "xiaomi/touch-driver/xiaomi", []),
+              ("synaptics_tcm2", xm / "xiaomi/touch-driver/o2", []),
+              ("stm_nfc_i2c", xm / "st/opensource/driver", []),
+              ("stm_st54se_gpio", xm / "st/opensource/eSE-driver", []),
+              ("nxp_nci", xm / "nxp/opensource/driver", []),
           ]
           manifest = {"built": [], "failed": []}
-          for name, mdir in oot_targets:
+          for name, mdir, extra_args in oot_targets:
               if not mdir.exists():
                   continue
               cmd = [
@@ -388,6 +441,7 @@ jobs:
                   f"KCFLAGS={inc_flags}",
                   "KBUILD_MODPOST_WARN=1",
                   f"KBUILD_EXTRA_SYMBOLS={' '.join(str(s) for s in symvers if s.exists())}",
+                  *extra_args,
                   "modules",
               ]
               res = subprocess.run(cmd, capture_output=True, text=True)
@@ -402,12 +456,13 @@ jobs:
                       saved = logs / f"stage5_oot_{name}.symvers"
                       shutil.copy2(msym, saved)
                       symvers.append(saved)
-                  print(f"[PASS] OOT {name}: {[k.name for k in kos]}")
+                  print(f"[PASS] OOT {name}: {len(kos)} .ko ({[k.name for k in kos[:5]]})")
               else:
                   tail = "\n".join((res.stderr or res.stdout).splitlines()[-12:])
                   manifest["failed"].append({"target": name, "rc": res.returncode, "tail": tail})
                   print(f"[FAIL] OOT {name} rc={res.returncode}")
           (dist_oot / "oot_build_manifest.json").write_text(json.dumps(manifest, indent=2))
+          print(f"Stage 5a OOT summary: built_ko={len(manifest['built'])}, failed_targets={len(manifest['failed'])}")
           PY
 
           # 5b. Build dada-closed-modules (port-6.12.119)

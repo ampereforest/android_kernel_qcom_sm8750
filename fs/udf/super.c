@@ -2658,3 +2658,4 @@ MODULE_DESCRIPTION("Universal Disk Format Filesystem");
 MODULE_LICENSE("GPL");
 module_init(init_udf_fs)
 module_exit(exit_udf_fs)
+MODULE_IMPORT_NS(VFS_internal_I_am_really_a_filesystem_and_am_NOT_a_driver);
