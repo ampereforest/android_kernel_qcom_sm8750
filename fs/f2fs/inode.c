@@ -656,6 +656,11 @@ make_now:
 		goto bad_inode;
 	}
 
+#ifdef CONFIG_F2FS_VIP_FILE
+	if (f2fs_is_vip_inode(sbi, ino))
+		set_inode_flag(inode, FI_VIP);
+#endif
+
 	unlock_new_inode(inode);
 	trace_f2fs_iget(inode);
 	return inode;

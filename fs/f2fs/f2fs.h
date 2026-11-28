@@ -22,6 +22,7 @@
 #include <linux/bio.h>
 #include <linux/blkdev.h>
 #include <linux/quotaops.h>
+#include "hybrid.h"		/* CONFIG_F2FS_FS_HYBRID_UFS state */
 #include <linux/part_stat.h>
 #include <linux/rw_hint.h>
 #include <linux/suspend.h>
@@ -867,6 +868,9 @@ enum {
 	FI_ATOMIC_REPLACE,	/* indicate atomic replace */
 	FI_OPENED_FILE,		/* indicate file has been opened */
 	FI_DONATE_FINISHED,	/* indicate page donation of file has been finished */
+#ifdef CONFIG_F2FS_VIP_FILE
+	FI_VIP,			/* indicate inode is in the VIP set (protected from GC) */
+#endif
 	FI_MAX,			/* max flag, never be used */
 };
 
@@ -940,6 +944,11 @@ struct f2fs_inode_info {
 
 	unsigned int atomic_write_cnt;
 	loff_t original_i_size;		/* original i_size before atomic write */
+#ifdef CONFIG_F2FS_VIP_FILE
+	unsigned int cold_flag;
+	atomic_t task_flag;
+	atomic_t dst_flag;
+#endif
 
 	ANDROID_OEM_DATA_ARRAY(1, 2);
 };
@@ -995,6 +1004,38 @@ enum nat_state {
 	MAX_NAT_STATE,
 };
 
+#ifdef CONFIG_F2FS_VIP_FILE
+/*
+ * VIP inode set, ported from the HyperOS 4 kernel (CONFIG_F2FS_VIP_FILE).
+ *
+ * sorted[] holds the nids, sorted ascending and binary-searchable, length =
+ * count.  It starts at F2FS_VIP_SORTED_MIN entries and doubles up to
+ * F2FS_VIP_SORTED_MAX as nids are added by F2FS_IOC_SET_PIN_FILE.
+ *
+ * The stock container (struct f2fs_vip_manager, 48 bytes, f2fs_nm_info.vip at
+ * +376 in the HyperOS 4 BTF) additionally keeps an unsorted ring buffer
+ * (struct vip_inode_unsorted, per-entry ring index) that is merged into
+ * sorted[] once it fills up.  That ring is deliberately not reproduced: the
+ * entries parked in it are invisible to f2fs_vip_bsearch(), i.e. to
+ * f2fs_is_vip_inode()/f2fs_iget(), and its remove-by-index bookkeeping is only
+ * valid until the first flush.  See the file header of fs/f2fs/vip.c.
+ */
+struct vip_inode_sorted {
+	nid_t ino;			/* inode number */
+};
+
+struct f2fs_vip_manager {
+	struct vip_inode_sorted *sorted;	/* sorted by ino, count entries */
+	unsigned int count;		/* # entries in sorted[] */
+	unsigned int capacity;		/* allocated size of sorted[] */
+	spinlock_t lock;		/* protects all of the above */
+	unsigned int enabled;		/* mirrored from sysfs vip_file_enable */
+};
+
+#define F2FS_VIP_SORTED_MIN		8
+#define F2FS_VIP_SORTED_MAX		(1U << 16)
+#endif
+
 struct f2fs_nm_info {
 	block_t nat_blkaddr;		/* base disk address of NAT */
 	nid_t max_nid;			/* maximum possible node ids */
@@ -1035,6 +1076,13 @@ struct f2fs_nm_info {
 	char *nat_bitmap_mir;		/* NAT bitmap mirror */
 #endif
 	int bitmap_size;		/* bitmap size */
+#ifdef CONFIG_F2FS_VIP_FILE
+	/*
+	 * VIP inode set (ported from HyperOS 4, F2FS_VIP_FILE).
+	 * See fs/f2fs/vip.c for the invariants.
+	 */
+	struct f2fs_vip_manager vip;
+#endif
 };
 
 /*
@@ -1980,6 +2028,33 @@ struct f2fs_sb_info {
 	/* For io latency related statistics info in one iostat period */
 	spinlock_t iostat_lat_lock;
 	struct iostat_lat_info *iostat_io_lat;
+#endif
+#ifdef CONFIG_F2FS_VIP_FILE
+	/*
+	 * Xiaomi second extension list (HyperOS 4). The stock image walks this
+	 * in set_file_temperature after the on-disk extension_list match, and
+	 * sets fi->cold_flag only when the file is cold, the feature word is
+	 * non-zero and the name also matches one of these entries. The stock
+	 * keeps count at +0x9e0 and the pointer array at +0x9e1 of the struct
+	 * that holds them; we keep an equivalent set here, sized by the same
+	 * 17-entry bound seen in the binary (cmp x24, #0x11).
+	 */
+	char *vip_cold_ext[17];
+	unsigned char vip_cold_ext_count;
+	unsigned int vip_cold_ext_enable;
+#endif
+#ifdef CONFIG_F2FS_FS_HYBRID_UFS
+	/*
+	 * MAIN/EXT hybrid UFS support. The stock tree has the same block here,
+	 * which is why its allocation and GC paths are compiled with the hybrid
+	 * ranges present. See fs/f2fs/hybrid.c for what is recovered from the
+	 * stock image and what is ours.
+	 */
+	struct f2fs_hybrid_info hybrid_info;
+	spinlock_t hybrid_lock;		/* guards hybrid_info and the lists */
+	bool hybrid_enabled;
+	char *hybrid_extension[F2FS_HYBRID_EXTENSION_MAX];
+	int hybrid_extension_count;
 #endif
 };
 
@@ -5111,5 +5186,24 @@ static inline void f2fs_set_lookup_mode(struct f2fs_sb_info *sbi,
 
 #define EFSBADCRC	EBADMSG		/* Bad CRC detected */
 #define EFSCORRUPTED	EUCLEAN		/* Filesystem is corrupted */
+
+#ifdef CONFIG_F2FS_VIP_FILE
+/* fs/f2fs/vip.c */
+int f2fs_vip_init(struct f2fs_nm_info *nm_i);
+void f2fs_vip_destroy(struct f2fs_nm_info *nm_i);
+unsigned int f2fs_vip_bsearch(struct f2fs_nm_info *nm_i, nid_t ino,
+				bool *found);
+int f2fs_vip_insert(struct f2fs_sb_info *sbi, nid_t ino);
+void f2fs_vip_remove(struct f2fs_sb_info *sbi, nid_t ino);
+bool f2fs_is_vip_inode(struct f2fs_sb_info *sbi, nid_t ino);
+int f2fs_update_vip_extension_list(struct f2fs_sb_info *sbi,
+				const char *name, size_t len, bool set);
+bool f2fs_set_inode_cold_from_extension(struct f2fs_sb_info *sbi,
+		struct inode *inode, const unsigned char *name,
+		unsigned int idx, unsigned int cold_count);
+void f2fs_inode_set_task_flag(struct f2fs_sb_info *sbi,
+				struct f2fs_inode_info *fi);
+void f2fs_set_inode_dst_flag(struct f2fs_inode_info *fi, unsigned int flag);
+#endif
 
 #endif /* _LINUX_F2FS_H */

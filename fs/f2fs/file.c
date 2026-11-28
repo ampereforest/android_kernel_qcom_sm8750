@@ -167,7 +167,10 @@ static vm_fault_t f2fs_vm_page_mkwrite(struct vm_fault *vmf)
 #endif
 	/* should do out of any locked page */
 	if (need_alloc)
-		f2fs_balance_fs(sbi, true);
+	#ifdef CONFIG_F2FS_VIP_FILE
+	f2fs_inode_set_task_flag(sbi, F2FS_I(inode));
+#endif
+	f2fs_balance_fs(sbi, true);
 
 	sb_start_pagefault(inode->i_sb);
 
@@ -2087,6 +2090,9 @@ static long f2fs_fallocate(struct file *file, int mode,
 	struct inode *inode = file_inode(file);
 	long ret = 0;
 
+#ifdef CONFIG_F2FS_VIP_FILE
+	f2fs_inode_set_task_flag(F2FS_I_SB(inode), F2FS_I(inode));
+#endif
 	if (unlikely(f2fs_cp_error(F2FS_I_SB(inode))))
 		return -EIO;
 	if (!f2fs_is_checkpoint_ready(F2FS_I_SB(inode)))
@@ -3705,6 +3711,10 @@ static int f2fs_ioc_set_pin_file(struct file *filp, unsigned long arg)
 	}
 
 	set_inode_flag(inode, FI_PIN_FILE);
+#ifdef CONFIG_F2FS_VIP_FILE
+	if (f2fs_vip_insert(sbi, inode->i_ino) < 0)
+		f2fs_warn(sbi, "vip: failed to add ino %lu", inode->i_ino);
+#endif
 	ret = F2FS_I(inode)->i_gc_failures;
 done:
 	f2fs_update_time(sbi, REQ_TIME);
@@ -5590,6 +5600,9 @@ static ssize_t f2fs_file_write_iter(struct kiocb *iocb, struct iov_iter *from)
 	ssize_t ret;
 	loff_t bufio_start_pos;
 
+#ifdef CONFIG_F2FS_VIP_FILE
+	f2fs_inode_set_task_flag(F2FS_I_SB(inode), F2FS_I(inode));
+#endif
 	if (unlikely(f2fs_cp_error(F2FS_I_SB(inode)))) {
 		ret = -EIO;
 		goto out;

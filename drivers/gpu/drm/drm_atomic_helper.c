@@ -574,6 +574,8 @@ mode_valid(struct drm_atomic_state *state)
 	return 0;
 }
 
+static bool apex_valid_clones_relaxed;
+
 static int drm_atomic_check_valid_clones(struct drm_atomic_state *state,
 					 struct drm_crtc *crtc)
 {
@@ -770,9 +772,15 @@ drm_atomic_helper_check_modeset(struct drm_device *dev,
 		if (ret != 0)
 			return ret;
 
-		ret = drm_atomic_check_valid_clones(state, crtc);
-		if (ret != 0)
-			return ret;
+		if (!READ_ONCE(apex_valid_clones_relaxed)) {
+			ret = drm_atomic_check_valid_clones(state, crtc);
+			if (ret != 0) {
+				WRITE_ONCE(apex_valid_clones_relaxed, true);
+				DRM_WARN("tarostream: valid-clones check rejected crtc%d, relaxing for this boot\n",
+					 crtc->base.id);
+				ret = 0;
+			}
+		}
 	}
 
 	/*

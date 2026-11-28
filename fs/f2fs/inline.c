@@ -828,6 +828,9 @@ int f2fs_inline_data_fiemap(struct inode *inode,
 		ilen = start + len;
 	ilen -= start;
 
+#ifdef CONFIG_F2FS_VIP_FILE
+	f2fs_set_inode_dst_flag(F2FS_I(inode), 1);
+#endif
 	err = f2fs_get_node_info(F2FS_I_SB(inode), inode->i_ino, &ni, false);
 	if (err)
 		goto out;

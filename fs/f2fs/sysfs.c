@@ -513,6 +513,9 @@ static ssize_t __sbi_store(struct f2fs_attr *a,
 		ret = f2fs_update_extension_list(sbi, name, hot, set);
 		if (ret)
 			goto out;
+#ifdef CONFIG_F2FS_VIP_FILE
+		f2fs_update_vip_extension_list(sbi, name, strlen(name), !set ? false : true);
+#endif
 
 		ret = f2fs_commit_super(sbi, false);
 		if (ret)
@@ -1358,6 +1361,418 @@ F2FS_FEATURE_RO_ATTR(linear_lookup);
 F2FS_FEATURE_RO_ATTR(resizable_tail);
 
 #define ATTR_LIST(name) (&f2fs_attr_##name.attr)
+#ifdef CONFIG_F2FS_VIP_FILE
+static ssize_t vip_file_enable_show(struct f2fs_attr *a,
+				    struct f2fs_sb_info *sbi, char *buf)
+{
+	if (!sbi->nm_info)
+		return -ENODEV;
+	return sysfs_emit(buf, "%u\n", sbi->nm_info->vip.enabled);
+}
+
+static ssize_t vip_file_enable_store(struct f2fs_attr *a,
+				     struct f2fs_sb_info *sbi,
+				     const char *buf, size_t count)
+{
+	unsigned int t;
+	int ret;
+
+	if (!sbi->nm_info)
+		return -ENODEV;
+
+	ret = kstrtouint(skip_spaces(buf), 0, &t);
+	if (ret)
+		return ret;
+
+	if (t > 1)
+		return -EINVAL;
+
+	spin_lock(&sbi->nm_info->vip.lock);
+	sbi->nm_info->vip.enabled = t;
+	spin_unlock(&sbi->nm_info->vip.lock);
+
+	return count;
+}
+
+/* sbi is recovered from the kobject, so no offset/size is needed here. */
+static struct f2fs_attr f2fs_attr_vip_file_enable = {
+	.attr = {.name = "vip_file_enable", .mode = 0644 },
+	.show	= vip_file_enable_show,
+	.store	= vip_file_enable_store,
+};
+  #endif
+
+  #ifdef CONFIG_F2FS_FS_HYBRID_UFS
+  /*
+   * MAIN/EXT hybrid UFS nodes. The node set is the one the stock image
+   * exposes; what the ratios default to and the wording of the ro node
+   * are our choices, see fs/f2fs/hybrid.c.
+   */
+  static ssize_t sb_hybrid_show(struct f2fs_attr *a,
+  			struct f2fs_sb_info *sbi, char *buf)
+  {
+  	return sysfs_emit(buf, "%u\n", sbi->hybrid_enabled);
+  }
+
+  static ssize_t sb_hybrid_store(struct f2fs_attr *a,
+  			 struct f2fs_sb_info *sbi,
+  			 const char *buf, size_t count)
+  {
+  	unsigned int t;
+  	int ret;
+
+  	ret = kstrtouint(skip_spaces(buf), 0, &t);
+  	if (ret)
+  		return ret;
+
+  	if (t > 1)
+  		return -EINVAL;
+
+  	spin_lock(&sbi->hybrid_lock);
+  	sbi->hybrid_enabled = t;
+  	spin_unlock(&sbi->hybrid_lock);
+
+  	return count;
+  }
+
+  static ssize_t hybrid_die_info_show(struct f2fs_attr *a,
+  			     struct f2fs_sb_info *sbi, char *buf)
+  {
+  	if (!sbi->hybrid_enabled ||
+  	    !f2fs_hw_support_hybrid(sbi, &sbi->hybrid_info.main,
+  			    &sbi->hybrid_info.ext))
+  		return sysfs_emit(buf, "hybrid not support\n");
+
+  	return sysfs_emit(buf,
+  		"main:\t\tstart[%llu]\tend[%llu]\tseg[%llu..%llu]\n"
+  		"ext:\t\tstart[%llu]\tend[%llu]\tseg[%llu..%llu]\n"
+  		"free_ratio:\t%u\n",
+  		(unsigned long long)sbi->hybrid_info.main.start_blk,
+  		(unsigned long long)sbi->hybrid_info.main.end_blk,
+  		(unsigned long long)sbi->hybrid_info.main.seg_start,
+  		(unsigned long long)sbi->hybrid_info.main.seg_end,
+  		(unsigned long long)sbi->hybrid_info.ext.start_blk,
+  		(unsigned long long)sbi->hybrid_info.ext.end_blk,
+  		(unsigned long long)sbi->hybrid_info.ext.seg_start,
+  		(unsigned long long)sbi->hybrid_info.ext.seg_end,
+  		sbi->hybrid_info.free_ratio);
+  }
+
+  static ssize_t hybrid_extension_list_show(struct f2fs_attr *a,
+  			     struct f2fs_sb_info *sbi, char *buf)
+  {
+  	ssize_t len = 0;
+  	int i, n;
+
+  	spin_lock(&sbi->hybrid_lock);
+  	n = sbi->hybrid_extension_count;
+  	for (i = 0; i < n; i++)
+  		len += sysfs_emit_at(buf, len, "%s%s", i ? "|" : "",
+  				    sbi->hybrid_extension[i]);
+  	spin_unlock(&sbi->hybrid_lock);
+
+  	len += sysfs_emit_at(buf, len, "\n");
+  	return len;
+  }
+
+  static ssize_t hybrid_extension_list_store(struct f2fs_attr *a,
+  			      struct f2fs_sb_info *sbi,
+  			      const char *buf, size_t count)
+  {
+  	char *tmp, *p, *next;
+  	int ret;
+
+  	/* An empty write drops the whole list, as the stock node does. */
+  	if (buf[0] == '\n' || buf[0] == '\0')
+  		return count;
+
+  	tmp = kstrndup(skip_spaces(buf), count, GFP_KERNEL);
+  	if (!tmp)
+  		return -ENOMEM;
+
+  	p = strim(tmp);
+  	while ((next = strsep(&p, "|")) != NULL) {
+  		next = skip_spaces(next);
+  		ret = f2fs_update_hybrid_extension_list(sbi, next,
+  						    strlen(next), true);
+  		if (ret) {
+  			kfree(tmp);
+  			return ret;
+  		}
+  	}
+
+  	kfree(tmp);
+  	return count;
+  }
+
+#define F2FS_HYBRID_RATIO_RW_ATTR(elname)			\
+static ssize_t elname##_show(struct f2fs_attr *a,		\
+		struct f2fs_sb_info *sbi, char *buf)		\
+{									\
+	return sysfs_emit(buf, "%u\n", sbi->hybrid_info.elname);\
+}									\
+									\
+static ssize_t elname##_store(struct f2fs_attr *a,		\
+	 struct f2fs_sb_info *sbi, const char *buf, size_t count)	\
+{									\
+	unsigned int t;						\
+	int ret;							\
+									\
+	ret = kstrtouint(skip_spaces(buf), 0, &t);		\
+	if (ret)							\
+		return ret;						\
+									\
+	spin_lock(&sbi->hybrid_lock);				\
+	sbi->hybrid_info.elname = t;				\
+	spin_unlock(&sbi->hybrid_lock);				\
+	return count;							\
+}									\
+									\
+static struct f2fs_attr f2fs_attr_##elname = {		\
+	.attr = {.name = __stringify(elname), .mode = 0644 },	\
+	.show	= elname##_show,				\
+	.store	= elname##_store,				\
+};
+
+  F2FS_HYBRID_RATIO_RW_ATTR(free_ratio)
+  F2FS_HYBRID_RATIO_RW_ATTR(gc_threshold)
+  F2FS_HYBRID_RATIO_RW_ATTR(large_file_threshold)
+  F2FS_HYBRID_RATIO_RW_ATTR(main_new_seg_ratio)
+  F2FS_HYBRID_RATIO_RW_ATTR(ext_new_seg_ratio)
+  F2FS_HYBRID_RATIO_RW_ATTR(gc_alloc_mode)
+
+  static struct f2fs_attr f2fs_attr_sb_hybrid = {
+  	.attr = {.name = "sb_hybrid", .mode = 0644 },
+  	.show	= sb_hybrid_show,
+  	.store	= sb_hybrid_store,
+  };
+
+  static struct f2fs_attr f2fs_attr_hybrid_die_info = {
+  	.attr = {.name = "hybrid_die_info", .mode = 0444 },
+  	.show	= hybrid_die_info_show,
+  };
+
+  static struct f2fs_attr f2fs_attr_hybrid_extension_list = {
+  	.attr = {.name = "hybrid_extension_list", .mode = 0644 },
+  	.show	= hybrid_extension_list_show,
+  	.store	= hybrid_extension_list_store,
+  };
+  #endif
+
+#ifdef CONFIG_XIAOMI_ENHANCED_IOSTAT
+/*
+ * HyperOS 4 "enhanced iostat" nodes. The counters and the accounting hooks
+ * live in fs/f2fs/en_iostat.c; that file spells out what was recovered from
+ * the stock image and what is our own choice.
+ */
+static ssize_t en_iostat_enable_show(struct f2fs_attr *a,
+			struct f2fs_sb_info *sbi, char *buf)
+{
+	return sysfs_emit(buf, "%u\n", f2fs_en_iostat_enable_get(sbi));
+}
+
+static ssize_t en_iostat_enable_store(struct f2fs_attr *a,
+			struct f2fs_sb_info *sbi,
+			const char *buf, size_t count)
+{
+	unsigned int t;
+
+	if (kstrtouint(skip_spaces(buf), 0, &t))
+		return -EINVAL;
+
+	if (f2fs_en_iostat_enable_set(sbi, t))
+		return -EINVAL;
+
+	return count;
+}
+
+static ssize_t iostat_window_period_s_show(struct f2fs_attr *a,
+			struct f2fs_sb_info *sbi, char *buf)
+{
+	return sysfs_emit(buf, "%u\n", f2fs_en_iostat_period_get(sbi));
+}
+
+static ssize_t iostat_window_period_s_store(struct f2fs_attr *a,
+			struct f2fs_sb_info *sbi,
+			const char *buf, size_t count)
+{
+	unsigned int t;
+
+	if (kstrtouint(skip_spaces(buf), 0, &t))
+		return -EINVAL;
+
+	if (f2fs_en_iostat_period_set(sbi, t))
+		return -EINVAL;
+
+	return count;
+}
+
+static ssize_t iostat_latency_threshold_ms_show(struct f2fs_attr *a,
+			struct f2fs_sb_info *sbi, char *buf)
+{
+	return sysfs_emit(buf, "%u\n", f2fs_en_iostat_threshold_get(sbi));
+}
+
+static ssize_t iostat_latency_threshold_ms_store(struct f2fs_attr *a,
+			struct f2fs_sb_info *sbi,
+			const char *buf, size_t count)
+{
+	unsigned int t;
+
+	if (kstrtouint(skip_spaces(buf), 0, &t))
+		return -EINVAL;
+
+	if (f2fs_en_iostat_threshold_set(sbi, t))
+		return -EINVAL;
+
+	return count;
+}
+
+static ssize_t iostat_window_latency_show(struct f2fs_attr *a,
+			struct f2fs_sb_info *sbi, char *buf)
+{
+	return f2fs_en_iostat_window_report(sbi, buf);
+}
+
+/*
+ * The stock image has a store handler for this node as well
+ * (f2fs_iostat_window_latency_store). We treat any write as "start a fresh
+ * window", which is the only useful thing a write to a report node can mean.
+ */
+static ssize_t iostat_window_latency_store(struct f2fs_attr *a,
+			struct f2fs_sb_info *sbi,
+			const char *buf, size_t count)
+{
+	if (buf)
+		f2fs_en_iostat_reset(sbi);
+	return count;
+}
+
+static ssize_t iostat_daily_latency_show(struct f2fs_attr *a,
+			struct f2fs_sb_info *sbi, char *buf)
+{
+	return f2fs_en_iostat_daily_report(sbi, buf);
+}
+
+static struct f2fs_attr f2fs_attr_en_iostat_enable = {
+	.attr = {.name = "en_iostat_enable", .mode = 0644 },
+	.show	= en_iostat_enable_show,
+	.store	= en_iostat_enable_store,
+};
+
+static struct f2fs_attr f2fs_attr_iostat_window_period_s = {
+	.attr = {.name = "iostat_window_period_s", .mode = 0644 },
+	.show	= iostat_window_period_s_show,
+	.store	= iostat_window_period_s_store,
+};
+
+static struct f2fs_attr f2fs_attr_iostat_latency_threshold_ms = {
+	.attr = {.name = "iostat_latency_threshold_ms", .mode = 0644 },
+	.show	= iostat_latency_threshold_ms_show,
+	.store	= iostat_latency_threshold_ms_store,
+};
+
+static struct f2fs_attr f2fs_attr_iostat_window_latency = {
+	.attr = {.name = "iostat_window_latency", .mode = 0644 },
+	.show	= iostat_window_latency_show,
+	.store	= iostat_window_latency_store,
+};
+
+static struct f2fs_attr f2fs_attr_iostat_daily_latency = {
+	.attr = {.name = "iostat_daily_latency", .mode = 0444 },
+	.show	= iostat_daily_latency_show,
+};
+#endif
+F2FS_SBI_GENERAL_RO_ATTR(pinned_area_max_secno);
+F2FS_SBI_GENERAL_RW_ATTR(max_lock_elapsed_time);
+F2FS_SBI_GENERAL_RW_ATTR(lock_duration_priority);
+F2FS_SBI_GENERAL_RW_ATTR(adjust_lock_priority);
+F2FS_SBI_GENERAL_RW_ATTR(critical_task_priority);
+
+/* STAT_INFO ATTR */
+#ifdef CONFIG_F2FS_STAT_FS
+STAT_INFO_RO_ATTR(cp_foreground_calls, cp_call_count[FOREGROUND]);
+STAT_INFO_RO_ATTR(cp_background_calls, cp_call_count[BACKGROUND]);
+STAT_INFO_RO_ATTR(gc_foreground_calls, gc_call_count[FOREGROUND]);
+STAT_INFO_RO_ATTR(gc_background_calls, gc_call_count[BACKGROUND]);
+#endif
+
+/* FAULT_INFO ATTR */
+#ifdef CONFIG_F2FS_FAULT_INJECTION
+FAULT_INFO_GENERAL_RW_ATTR(FAULT_INFO_RATE, inject_rate);
+FAULT_INFO_GENERAL_RW_ATTR(FAULT_INFO_TYPE, inject_type);
+#endif
+
+/* RESERVED_BLOCKS ATTR */
+RESERVED_BLOCKS_GENERAL_RW_ATTR(reserved_blocks);
+
+/* CPRC_INFO ATTR */
+CPRC_INFO_GENERAL_RW_ATTR(ckpt_thread_ioprio);
+
+/* ATGC_INFO ATTR */
+ATGC_INFO_RW_ATTR(atgc_candidate_ratio, candidate_ratio);
+ATGC_INFO_RW_ATTR(atgc_candidate_count, max_candidate_count);
+ATGC_INFO_RW_ATTR(atgc_age_weight, age_weight);
+ATGC_INFO_RW_ATTR(atgc_age_threshold, age_threshold);
+
+F2FS_GENERAL_RO_ATTR(dirty_segments);
+F2FS_GENERAL_RO_ATTR(free_segments);
+F2FS_GENERAL_RO_ATTR(ovp_segments);
+F2FS_GENERAL_RO_ATTR(lifetime_write_kbytes);
+F2FS_GENERAL_RO_ATTR(features);
+F2FS_GENERAL_RO_ATTR(current_reserved_blocks);
+F2FS_GENERAL_RO_ATTR(unusable);
+F2FS_GENERAL_RO_ATTR(encoding);
+F2FS_GENERAL_RO_ATTR(encoding_flags);
+F2FS_GENERAL_RO_ATTR(effective_lookup_mode);
+F2FS_GENERAL_RO_ATTR(mounted_time_sec);
+F2FS_GENERAL_RO_ATTR(main_blkaddr);
+F2FS_GENERAL_RO_ATTR(pending_discard);
+F2FS_GENERAL_RO_ATTR(atgc_enabled);
+F2FS_GENERAL_RO_ATTR(gc_mode);
+#ifdef CONFIG_F2FS_STAT_FS
+F2FS_GENERAL_RO_ATTR(moved_blocks_background);
+F2FS_GENERAL_RO_ATTR(moved_blocks_foreground);
+F2FS_GENERAL_RO_ATTR(avg_vblocks);
+#endif
+
+#ifdef CONFIG_FS_ENCRYPTION
+F2FS_FEATURE_RO_ATTR(encryption);
+F2FS_FEATURE_RO_ATTR(test_dummy_encryption_v2);
+#if IS_ENABLED(CONFIG_UNICODE)
+F2FS_FEATURE_RO_ATTR(encrypted_casefold);
+#endif
+#endif /* CONFIG_FS_ENCRYPTION */
+#ifdef CONFIG_BLK_DEV_ZONED
+F2FS_FEATURE_RO_ATTR(block_zoned);
+#endif
+F2FS_FEATURE_RO_ATTR(atomic_write);
+F2FS_FEATURE_RO_ATTR(extra_attr);
+F2FS_FEATURE_RO_ATTR(project_quota);
+F2FS_FEATURE_RO_ATTR(inode_checksum);
+F2FS_FEATURE_RO_ATTR(flexible_inline_xattr);
+F2FS_FEATURE_RO_ATTR(quota_ino);
+F2FS_FEATURE_RO_ATTR(inode_crtime);
+F2FS_FEATURE_RO_ATTR(lost_found);
+#ifdef CONFIG_FS_VERITY
+F2FS_FEATURE_RO_ATTR(verity);
+#endif
+F2FS_FEATURE_RO_ATTR(sb_checksum);
+#if IS_ENABLED(CONFIG_UNICODE)
+F2FS_FEATURE_RO_ATTR(casefold);
+#endif
+F2FS_FEATURE_RO_ATTR(readonly);
+#ifdef CONFIG_F2FS_FS_COMPRESSION
+F2FS_FEATURE_RO_ATTR(compression);
+#endif
+F2FS_FEATURE_RO_ATTR(pin_file);
+#ifdef CONFIG_UNICODE
+F2FS_FEATURE_RO_ATTR(linear_lookup);
+#endif
+F2FS_FEATURE_RO_ATTR(resizable_tail);
+
+#define ATTR_LIST(name) (&f2fs_attr_##name.attr)
+
 static struct attribute *f2fs_attrs[] = {
 	ATTR_LIST(gc_urgent_sleep_time),
 	ATTR_LIST(gc_min_sleep_time),
@@ -1479,6 +1894,20 @@ static struct attribute *f2fs_attrs[] = {
 	ATTR_LIST(lock_duration_priority),
 	ATTR_LIST(adjust_lock_priority),
 	ATTR_LIST(critical_task_priority),
+#ifdef CONFIG_F2FS_VIP_FILE
+	ATTR_LIST(vip_file_enable),
+#endif
+#ifdef CONFIG_F2FS_FS_HYBRID_UFS
+	ATTR_LIST(hybrid_die_info),
+	ATTR_LIST(hybrid_extension_list),
+	ATTR_LIST(free_ratio),
+	ATTR_LIST(gc_threshold),
+	ATTR_LIST(large_file_threshold),
+	ATTR_LIST(main_new_seg_ratio),
+	ATTR_LIST(ext_new_seg_ratio),
+	ATTR_LIST(gc_alloc_mode),
+	ATTR_LIST(sb_hybrid),
+#endif
 	NULL,
 };
 ATTRIBUTE_GROUPS(f2fs);

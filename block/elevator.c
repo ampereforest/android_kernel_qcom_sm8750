@@ -568,7 +568,11 @@ static struct elevator_type *elevator_get_default(struct request_queue *q)
 	    !blk_mq_is_shared_tags(q->tag_set->flags))
 		return NULL;
 
+#if defined(CONFIG_MQ_IOSCHED_DEFAULT_ADIOS)
+	return elevator_find_get("adios");
+#else
 	return elevator_find_get("mq-deadline");
+#endif
 }
 
 /*

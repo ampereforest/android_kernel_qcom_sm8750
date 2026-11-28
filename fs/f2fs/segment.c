@@ -2789,6 +2789,21 @@ static int get_new_segment(struct f2fs_sb_info *sbi,
 	bool init = true;
 	int i;
 	int ret = 0;
+#ifdef CONFIG_F2FS_FS_HYBRID_UFS
+	struct f2fs_hybrid_die_info *die = NULL;
+#endif
+
+	/*
+	 * MAIN/EXT hybrid UFS: ask the hybrid ranges which die a new segment
+	 * should come from and bias the search towards it. Without paired dies
+	 * f2fs_hw_support_hybrid() is false, this returns no die, and the search
+	 * starts exactly where upstream starts it.
+	 */
+	if (!f2fs_get_alloc_range(sbi, &die) && die)
+		hint = GET_SEC_FROM_SEG(sbi,
+				die == &sbi->hybrid_info.ext ?
+				sbi->hybrid_info.ext.seg_start :
+				sbi->hybrid_info.main.seg_start);
 
 	spin_lock(&free_i->segmap_lock);
 
@@ -2887,6 +2902,16 @@ got_it:
 
 	__set_inuse(sbi, segno);
 	*newseg = segno;
+#ifdef CONFIG_F2FS_FS_HYBRID_UFS
+	/*
+	 * Report where the segment landed. With paired dies this is the die the
+	 * block address falls in and its usage moves; without them
+	 * f2fs_hw_hybrid_get_avail() just reports -EOPNOTSUPP.
+	 */
+	if (!f2fs_hw_hybrid_get_avail(sbi, START_BLOCK(sbi, segno), &i))
+		f2fs_update_die_usage(sbi, i == F2FS_HYBRID_EXT ?
+				&sbi->hybrid_info.ext : &sbi->hybrid_info.main, 1);
+#endif
 out_unlock:
 	spin_unlock(&free_i->segmap_lock);
 
@@ -3963,6 +3988,9 @@ static void do_write_page(struct f2fs_summary *sum, struct f2fs_io_info *fio)
 	if (keep_order)
 		f2fs_down_read(&fio->sbi->io_order_lock);
 
+#ifdef CONFIG_F2FS_VIP_FILE
+	f2fs_set_inode_dst_flag(F2FS_I(fio->page->mapping->host), 2);
+#endif
 	if (f2fs_allocate_data_block(fio->sbi, fio->page, fio->old_blkaddr,
 			&fio->new_blkaddr, sum, type, fio)) {
 		if (fscrypt_inode_uses_fs_layer_crypto(folio->mapping->host))
@@ -5743,6 +5771,11 @@ int f2fs_build_segment_manager(struct f2fs_sb_info *sbi)
 		return err;
 
 	init_min_max_mtime(sbi);
+#ifdef CONFIG_F2FS_FS_HYBRID_UFS
+	/* reserve the EXT die curseg slots, if the dies are paired */
+	if (f2fs_init_ext_cursegs(sbi))
+		return -EINVAL;
+#endif
 	return 0;
 }
 

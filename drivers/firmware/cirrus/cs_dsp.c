@@ -809,14 +809,10 @@ int cs_dsp_coeff_write_ctrl(struct cs_dsp_coeff_ctl *ctl,
 	if (len + off * sizeof(u32) > ctl->len)
 		return -EINVAL;
 
-	if (ctl->flags & WMFW_CTL_FLAG_VOLATILE) {
+	if (ctl->flags & WMFW_CTL_FLAG_VOLATILE)
 		ret = -EPERM;
-	} else if (buf != ctl->cache) {
-		if (memcmp(ctl->cache + off * sizeof(u32), buf, len))
-			memcpy(ctl->cache + off * sizeof(u32), buf, len);
-		else
-			return 0;
-	}
+	else if (buf != ctl->cache)
+		memcpy(ctl->cache + off * sizeof(u32), buf, len);
 
 	ctl->set = 1;
 	if (ctl->enabled && ctl->dsp->running)
@@ -2155,8 +2151,8 @@ out:
 	return ret;
 }
 
-static int cs_dsp_load_coeff(struct cs_dsp *dsp, const struct firmware *firmware,
-			     const char *file)
+int cs_dsp_load_coeff(struct cs_dsp *dsp, const struct firmware *firmware,
+		      const char *file)
 {
 	LIST_HEAD(buf_list);
 	struct regmap *regmap = dsp->regmap;
@@ -2348,6 +2344,8 @@ out_fw:
 
 	return ret;
 }
+
+EXPORT_SYMBOL_NS_GPL(cs_dsp_load_coeff, FW_CS_DSP);
 
 static int cs_dsp_create_name(struct cs_dsp *dsp)
 {
