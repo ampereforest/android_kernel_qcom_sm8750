@@ -30,7 +30,7 @@
 #include <linux/of_gpio.h>
 #include <linux/slab.h>
 #include <linux/string.h>
-#include <asm/unaligned.h>
+#include <linux/unaligned.h>
 #include <mca/common/mca_event.h>
 #include <mca/common/mca_hwid.h>
 #include <mca/common/mca_log.h>

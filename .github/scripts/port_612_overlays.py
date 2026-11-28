@@ -198,16 +198,17 @@ source "$(KCONFIG_EXT_PREFIX)drivers/input/fingerprint/mi_fp/Kconfig"
         mt = re.sub(r'source\s+"drivers/', 'source "$(KCONFIG_EXT_PREFIX)drivers/', mt)
         mca_k.write_text(mt)
 
-    # 6. Patch panel_event_notifier.h with Xiaomi thermal & HBM events
+    # 6. Patch panel_event_notifier.h with Xiaomi thermal, fingerprint & HBM events
     pen_h = dodge_qcom / "include/linux/soc/qcom/panel_event_notifier.h"
     if pen_h.exists():
         pt = pen_h.read_text(errors="replace")
-        if "PANEL_EVENT_NOTIFIER_CLIENT_THERMAL" not in pt:
-            pt = pt.replace(
-                "\tPANEL_EVENT_NOTIFIER_CLIENT_MAX",
-                "\tPANEL_EVENT_NOTIFIER_CLIENT_THERMAL,\n\tPANEL_EVENT_NOTIFIER_CLIENT_MAX",
-                1,
-            )
+        for enum_item in ("PANEL_EVENT_NOTIFIER_CLIENT_THERMAL", "PANEL_EVENT_NOTIFIER_CLIENT_FINGERPRINT"):
+            if enum_item not in pt:
+                pt = pt.replace(
+                    "\tPANEL_EVENT_NOTIFIER_CLIENT_MAX",
+                    f"\t{enum_item},\n\tPANEL_EVENT_NOTIFIER_CLIENT_MAX",
+                    1,
+                )
         if "DRM_PANEL_EVENT_HBM_ON" not in pt:
             pt = pt.replace(
                 "\tDRM_PANEL_EVENT_MAX",
@@ -509,11 +510,47 @@ def overlay_xiaomi_oot(xiaomi_mods: Path, dodge_mods: Path):
         audio_kb.write_text(ak)
         print("[overlay] Updated audio-kernel/Kbuild for Xiaomi dada (cs35l43, no OnePlus oplus/ PA loop)")
 
-    # 3. Fix 6.12 APIs in Xiaomi standalone OOT modules (touch-driver, st, nxp)
+    # 3. Fix $(srctree)/$(src) path doubling in dataipa & datarmnet Kbuilds
+    for rel_kb in ("qcom/opensource/dataipa/drivers/platform/msm/Kbuild",
+                   "qcom/opensource/dataipa/drivers/platform/msm/Makefile",
+                   "qcom/opensource/datarmnet/core/Kbuild"):
+        kbp = dodge_mods / rel_kb
+        if kbp.exists():
+            kt = kbp.read_text(errors="replace")
+            if "$(srctree)/$(src)" in kt:
+                kbp.write_text(kt.replace("$(srctree)/$(src)", "$(src)"))
+                print(f"[overlay] Fixed $(srctree)/$(src) -> $(src) in {rel_kb}")
+
+    # 4. Fix 6.12 APIs in Xiaomi standalone OOT modules (touch-driver, st, nxp)
     for sub in ("xiaomi/touch-driver", "st/opensource", "nxp/opensource"):
         p = xiaomi_mods / sub
         if p.exists():
             fix_612_apis_in_tree(p)
+
+    # 4b. Targeted 6.12 fixes for xiaomi_touch & synaptics_tcm2
+    xt_core = xiaomi_mods / "xiaomi/touch-driver/xiaomi/xiaomi_touch_core.c"
+    if xt_core.exists():
+        t = xt_core.read_text(errors="replace")
+        t = t.replace("netlink_cfg.cb_mutex = NULL;", "/* cb_mutex removed in 6.12 */")
+        xt_core.write_text(t)
+
+    syna_spi = xiaomi_mods / "xiaomi/touch-driver/o2/syna_tcm2_platform_spi.c"
+    if syna_spi.exists():
+        t = syna_spi.read_text(errors="replace")
+        t = t.replace("->master", "->controller").replace("SPI_MASTER_HALF_DUPLEX", "SPI_CONTROLLER_HALF_DUPLEX")
+        syna_spi.write_text(t)
+
+    syna_xm = xiaomi_mods / "xiaomi/touch-driver/o2/syna_xiaomi_driver.c"
+    if syna_xm.exists():
+        t = syna_xm.read_text(errors="replace")
+        if "<linux/vmalloc.h>" not in t:
+            t = "#include <linux/vmalloc.h>\n" + t
+        # Guard syna_tmd_signal_work if its definition is under an inactive #ifdef
+        t = t.replace(
+            "INIT_DELAYED_WORK(&tcm->signal_work, syna_tmd_signal_work);",
+            "#ifdef CONFIG_TOUCH_FACTORY_BUILD\n\tINIT_DELAYED_WORK(&tcm->signal_work, syna_tmd_signal_work);\n#endif",
+        )
+        syna_xm.write_text(t)
 
 
 def overlay_dada_dts(xiaomi_dts: Path, dodge_dts: Path):
@@ -524,10 +561,10 @@ def overlay_dada_dts(xiaomi_dts: Path, dodge_dts: Path):
         if src.is_dir():
             continue
         rel = src.relative_to(q_src)
-        name = src.name
-        # Copy all dada-* and sm8750-xiaomi-* and o3_42_0d_0a panel DTS/DTSIs
-        if any(tok in str(rel) for tok in ("dada", "xiaomi", "o3-42-0d-0a", "o3_42_0d_0a")):
-            dst = q_dst / rel
+        dst = q_dst / rel
+        # Copy all dada/xiaomi/o3-42-0d-0a files (overwrite) AND any missing .dtsi/.h includes
+        is_dada = any(tok in str(rel) for tok in ("dada", "xiaomi", "o3-42-0d-0a", "o3_42_0d_0a"))
+        if is_dada or (src.suffix in (".dtsi", ".h") and not dst.exists()):
             dst.parent.mkdir(parents=True, exist_ok=True)
             shutil.copy2(src, dst)
             copied += 1

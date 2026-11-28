@@ -279,6 +279,7 @@ jobs:
           python3 .github/scripts/build_dodge_soc_612.py \
             --dodge-qcom "$EXT_DIR/dodge-qcom" \
             --kbuild-out "$GITHUB_WORKSPACE/out_gki" \
+            --ksrc "$GITHUB_WORKSPACE" \
             --out-dir "$GITHUB_WORKSPACE/dist/soc_modules" \
             --out-autoconf "$EXT_DIR/soc_autoconf.h" \
             --out-symvers "$GITHUB_WORKSPACE/dist/logs/stage4a_soc_all.symvers" \
@@ -415,19 +416,22 @@ jobs:
               f"-nostdinc "
               f"-I{dq}/include "
               f"-I{dq}/include/uapi "
+              f"-I{dq}/arch/arm64/include "
               f"-I{dm}/mm-drivers/hw_fence/include "
               f"-I{dm}/mm-drivers/msm_ext_display/include "
+              f"-I{dm}/../../oplus/kernel/oplus_kernel_headers/include "
+              f"-I{dm}/../../oplus/kernel/boot/include "
               f"-include {soc_auto}"
           )
-          inc_flags = "-mgeneral-regs-only -Wno-error"
+          inc_flags = f"-mgeneral-regs-only -I{ksrc}/drivers/devfreq -I{dq} -I{ksrc} -Wno-error"
 
           oot_targets = [
               # Dodge 6.12 QCOM core techpacks (ordered by symbol dependencies)
-              ("qcom_hw_fence", dm / "mm-drivers/hw_fence", ["CONFIG_ARCH_SUN=y", f"HW_FENCE_ROOT={dm}/mm-drivers/hw_fence"]),
-              ("qcom_ext_display", dm / "mm-drivers/msm_ext_display", ["CONFIG_ARCH_SUN=y"]),
+              ("qcom_hw_fence", dm / "mm-drivers/hw_fence", ["CONFIG_ARCH_SUN=y", f"MSM_HW_FENCE_ROOT={dm}/mm-drivers/"]),
+              ("qcom_ext_display", dm / "mm-drivers/msm_ext_display", ["CONFIG_ARCH_SUN=y", f"MSM_EXT_DISPLAY_ROOT={dm}/mm-drivers"]),
               ("qcom_fingerprint", dm / "fingerprint", []),
-              ("qcom_securemsm", dm / "securemsm-kernel", ["CONFIG_ARCH_SUN=y", f"SSG_MODULE_ROOT={dm}/securemsm-kernel"]),
-              ("qcom_spu", dm / "spu-kernel", ["CONFIG_ARCH_SUN=y", f"SPU_ROOT={dm}/spu-kernel"]),
+              ("qcom_securemsm", dm / "securemsm-kernel", ["CONFIG_ARCH_SUN=y", "CONFIG_DISABLE_TEST_MODULES=y", f"SSG_MODULE_ROOT={dm}/securemsm-kernel"]),
+              ("qcom_spu", dm / "spu-kernel", ["CONFIG_ARCH_SUN=y", "CONFIG_QCOM_SPSS=m", f"SPU_ROOT={dm}/spu-kernel"]),
               ("qcom_mmrm", dm / "mmrm-driver", ["CONFIG_ARCH_SUN=y", f"MMRM_ROOT={dm}/mmrm-driver"]),
               ("qcom_dsp", dm / "dsp-kernel", ["CONFIG_ARCH_SUN=y", f"DSP_ROOT={dm}/dsp-kernel"]),
               ("qcom_synx", dm / "synx-kernel", ["CONFIG_ARCH_SUN=y", f"SYNX_ROOT={dm}/synx-kernel"]),
@@ -436,12 +440,17 @@ jobs:
               ("qcom_eva", dm / "eva-kernel", ["CONFIG_ARCH_SUN=y", f"EVA_ROOT={dm}/eva-kernel"]),
               ("qcom_display", dm / "display-drivers", ["CONFIG_ARCH_SUN=y", "CONFIG_DRM_MSM=m", f"DISPLAY_ROOT={dm}/display-drivers"]),
               ("qcom_camera", dm / "camera-kernel", ["CONFIG_ARCH_SUN=y", f"CAMERA_KERNEL_ROOT={dm}/camera-kernel", f"KERNEL_ROOT={ksrc}"]),
-              ("qcom_audio", dm / "audio-kernel", ["CONFIG_ARCH_SUN=y", "MODNAME=audio_dlkm", f"AUDIO_ROOT={dm}/audio-kernel"]),
+              ("qcom_audio", dm / "audio-kernel", ["CONFIG_ARCH_SUN=y", "MODNAME=audio_dlkm", f"KERNEL_SRC={ksrc}", f"AUDIO_ROOT={dm}/audio-kernel"]),
               ("qcom_bt", dm / "bt-kernel", ["CONFIG_ARCH_SUN=y", f"BT_ROOT={dm}/bt-kernel"]),
               ("qcom_dataipa", dm / "dataipa", ["CONFIG_ARCH_SUN=y"]),
               ("qcom_datarmnet", dm / "datarmnet/core", ["CONFIG_ARCH_SUN=y", f"RMNET_CORE_PATH={dm}/datarmnet/core"]),
+              ("qcom_wlan_platform", dm / "wlan/platform", [
+                  "CONFIG_ARCH_SUN=y", "CONFIG_CNSS2=m", "CONFIG_CNSS_UTILS=m",
+                  "CONFIG_CNSS_GENL=m", "CONFIG_CNSS_PREALLOC=m",
+                  f"WLAN_PLATFORM_ROOT={dm}/wlan/platform",
+              ]),
               ("qcom_wlan", dm / "wlan/qcacld-3.0", [
-                  "CONFIG_ARCH_SUN=y", "CONFIG_CNSS_OUT_OF_TREE=y",
+                  "CONFIG_ARCH_SUN=y", "CONFIG_CNSS_OUT_OF_TREE=y", "CONFIG_QCA_CLD_WLAN=m",
                   "MODNAME=qca_cld3_peach_v2", "CONFIG_QCA_CLD_WLAN_PROFILE=sun_gki_peach-v2",
                   f"WLAN_ROOT={dm}/wlan/qcacld-3.0",
               ]),
@@ -506,6 +515,8 @@ jobs:
             --nostdinc-inc "$EXT_DIR/dodge-qcom/include/uapi" \
             --autoconf "$EXT_DIR/soc_autoconf.h" \
             --extra-inc "$GITHUB_WORKSPACE/drivers/android" \
+            --extra-inc "$EXT_DIR/dodge-qcom/drivers/power/supply/mca/include" \
+            --extra-inc "$EXT_DIR/dcm/ported/miev" \
             "${SYM_ARGS[@]}" || true
 
           # 5c. Compile dada base DTB & overlay DTBO via cpp + dtc
@@ -519,13 +530,15 @@ jobs:
           for dts in sun.dts sun-v2.dts; do
             if [ -f "$EXT_DIR/dodge-dts/qcom/$dts" ]; then
               out_dtb="dist/dts/${dts%.dts}.dtb"
-              cpp -nostdinc "${DTS_INC[@]}" -undef -x assembler-with-cpp "$EXT_DIR/dodge-dts/qcom/$dts" > "${RUNNER_TEMP}/${dts}.pre"
-              dtc -@ -I dts -O dtb -Wno-unit_address_vs_reg -Wno-simple_bus_reg -Wno-avoid_unnecessary_addr_size -Wno-alias_paths -Wno-graph_child_address -Wno-interrupts_property -o "$out_dtb" "${RUNNER_TEMP}/${dts}.pre" 2> "dist/logs/dtc_${dts}.log" || true
+              if cpp -nostdinc "${DTS_INC[@]}" -undef -x assembler-with-cpp "$EXT_DIR/dodge-dts/qcom/$dts" > "${RUNNER_TEMP}/${dts}.pre" 2> "dist/logs/cpp_${dts}.log"; then
+                dtc -@ -I dts -O dtb -Wno-unit_address_vs_reg -Wno-simple_bus_reg -Wno-avoid_unnecessary_addr_size -Wno-alias_paths -Wno-graph_child_address -Wno-interrupts_property -o "$out_dtb" "${RUNNER_TEMP}/${dts}.pre" 2> "dist/logs/dtc_${dts}.log" || true
+              fi
             fi
           done
           if [ -f "$EXT_DIR/dodge-dts/qcom/dada-sm8750-overlay.dts" ]; then
-            cpp -nostdinc "${DTS_INC[@]}" -undef -x assembler-with-cpp "$EXT_DIR/dodge-dts/qcom/dada-sm8750-overlay.dts" > "${RUNNER_TEMP}/dada-overlay.pre"
-            dtc -@ -I dts -O dtb -Wno-unit_address_vs_reg -Wno-simple_bus_reg -Wno-avoid_unnecessary_addr_size -Wno-alias_paths -Wno-graph_child_address -Wno-interrupts_property -o dist/dts/dada-sm8750-overlay.dtbo "${RUNNER_TEMP}/dada-overlay.pre" 2> dist/logs/dtc_dada_overlay.log || true
+            if cpp -nostdinc "${DTS_INC[@]}" -undef -x assembler-with-cpp "$EXT_DIR/dodge-dts/qcom/dada-sm8750-overlay.dts" > "${RUNNER_TEMP}/dada-overlay.pre" 2> dist/logs/cpp_dada_overlay.log; then
+              dtc -@ -I dts -O dtb -Wno-unit_address_vs_reg -Wno-simple_bus_reg -Wno-avoid_unnecessary_addr_size -Wno-alias_paths -Wno-graph_child_address -Wno-interrupts_property -o dist/dts/dada-sm8750-overlay.dtbo "${RUNNER_TEMP}/dada-overlay.pre" 2> dist/logs/dtc_dada_overlay.log || true
+            fi
           fi
           ls -la dist/dts/
 

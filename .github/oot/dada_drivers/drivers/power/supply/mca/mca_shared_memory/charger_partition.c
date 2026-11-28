@@ -28,7 +28,7 @@
 #include <linux/workqueue.h>
 #include <linux/xarray.h>
 
-#include <asm/unaligned.h>
+#include <linux/unaligned.h>
 
 #include <scsi/scsi_cmnd.h>
 #include <scsi/scsi_device.h>

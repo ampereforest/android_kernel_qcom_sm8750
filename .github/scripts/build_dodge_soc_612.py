@@ -42,6 +42,10 @@ DADA_OVERRIDES = {
     "CONFIG_QCOM_SCM": "m",
     "CONFIG_QCOM_WATCHDOG_BARK_TIME": "20000",
     "CONFIG_QCOM_WATCHDOG_PET_TIME": "15000",
+    "CONFIG_SCHED_WALT_NR_CPUS": "8",
+    "CONFIG_QCOM_RPMH_TIMEOUT": "10000",
+    "CONFIG_QRTR_NODE_ID": "1",
+    "CONFIG_QRTR_WAKEUP_MS": "1000",
 }
 
 
@@ -322,6 +326,7 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--dodge-qcom", required=True, type=Path)
     ap.add_argument("--kbuild-out", required=True, type=Path)
+    ap.add_argument("--ksrc", type=Path, default=None)
     ap.add_argument("--out-dir", required=True, type=Path)
     ap.add_argument("--out-autoconf", required=True, type=Path)
     ap.add_argument("--out-symvers", required=True, type=Path)
@@ -331,6 +336,7 @@ def main():
 
     dq = args.dodge_qcom.resolve()
     kout = args.kbuild_out.resolve()
+    ksrc = args.ksrc.resolve() if args.ksrc else kout.parent.resolve()
     out_dir = args.out_dir.resolve()
     log_dir = args.log_dir.resolve()
     out_dir.mkdir(parents=True, exist_ok=True)
@@ -353,8 +359,8 @@ def main():
     enabled = collect_enabled_modules(dq, all_mods, soc_cfg)
     print(f"[soc] Parsed {len(all_mods)} total modules.bzl entries -> {len(enabled)} enabled for SM8750 sun+dada", flush=True)
 
-    # Add common internal include paths needed by QCOM SoC drivers
-    common_incs = " ".join(
+    # Add root + arch + internal include paths needed by QCOM SoC drivers (WALT, clk, gunyah, ufs, dwc3, thermal, etc.)
+    common_incs = f"-I{dq} -I{dq}/arch/arm64/include -I{ksrc} " + " ".join(
         f"-I{dq / p}" for p in (
             "include",
             "include/uapi",
@@ -375,7 +381,11 @@ def main():
         ) if (dq / p).exists()
     )
 
-    nostdinc = f"-nostdinc -I{dq}/include -I{dq}/include/uapi -include {args.out_autoconf.resolve()}"
+    nostdinc = (
+        f"-nostdinc -I{dq}/include -I{dq}/include/uapi "
+        f"-I{dq}/arch/arm64/include -I{dq} -I{ksrc} "
+        f"-include {args.out_autoconf.resolve()}"
+    )
 
     # Pass 1: Compile all enabled modules in parallel with -k
     emit_kbuild_tree(dq, enabled, common_incs)
