@@ -280,7 +280,7 @@ jobs:
           cp -al "$GITHUB_WORKSPACE" "$SOC_SRC"
           rm -rf "$SOC_SRC/out_gki" "$SOC_SRC/out_soc" "$SOC_SRC/dist" "$SOC_SRC/.git"
           # Overlay dodge-qcom drivers/headers/Kconfig.msm while keeping GKI root Kconfig & sourcing Kconfig.msm
-          rsync -a --exclude='.git' --exclude='Makefile' --exclude='Kconfig' \
+          rsync -a --exclude='.git' --exclude='Documentation' --exclude='Makefile' --exclude='Kconfig' \
             --exclude='drivers/Makefile' --exclude='kernel/Makefile' --exclude='sound/Makefile' --exclude='net/Makefile' \
             "$EXT_DIR/dodge-qcom/" "$SOC_SRC/"
           # Append dodge-qcom Kconfig.msm & subdir Makefiles cleanly
@@ -313,19 +313,21 @@ jobs:
           PY
 
           cp out_gki/.config out_soc/.config
+          cp out_gki/vmlinux.symvers out_soc/vmlinux.symvers
           KCONFIG_CONFIG=out_soc/.config "$SOC_SRC/scripts/kconfig/merge_config.sh" -m -O out_soc \
             out_soc/.config "$EXT_DIR/sun_dada_6.12.fragment" || true
           SOC_MAKE=(
             -C "$SOC_SRC"
             O="$GITHUB_WORKSPACE/out_soc"
-            KBUILD_MIXED_TREE="$GITHUB_WORKSPACE/out_gki"
             ARCH=arm64 LLVM=1 LLVM_IAS=1
             CROSS_COMPILE=aarch64-linux-gnu-
             LOCALVERSION=
+            KBUILD_EXTRA_SYMBOLS="$GITHUB_WORKSPACE/out_gki/Module.symvers"
             KCFLAGS="-mgeneral-regs-only -Wno-error"
             KBUILD_MODPOST_WARN=1
           )
           make "${SOC_MAKE[@]}" olddefconfig 2>&1 | tee dist/logs/stage4a_soc_olddefconfig.log || true
+          make -j"$(nproc)" "${SOC_MAKE[@]}" modules_prepare 2>&1 | tee dist/logs/stage4a_soc_prepare.log || true
           make -k -j"$(nproc)" "${SOC_MAKE[@]}" modules 2>&1 | tee dist/logs/stage4a_soc_mixed.log || true
           find out_soc -name '*.ko' -exec cp {} dist/soc_modules/ \;
           if [ -f out_soc/Module.symvers ] && [ -s out_soc/Module.symvers ]; then
