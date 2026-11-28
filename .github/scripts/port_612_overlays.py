@@ -521,6 +521,26 @@ def overlay_xiaomi_oot(xiaomi_mods: Path, dodge_mods: Path):
                 kbp.write_text(kt.replace("$(srctree)/$(src)", "$(src)"))
                 print(f"[overlay] Fixed $(srctree)/$(src) -> $(src) in {rel_kb}")
 
+    # 3b. Fix missing <linux/of.h> in graphics-kernel/governor_msm_adreno_tz.c
+    kgsl_gov = dodge_mods / "qcom/opensource/graphics-kernel/governor_msm_adreno_tz.c"
+    if kgsl_gov.exists():
+        gt = kgsl_gov.read_text(errors="replace")
+        if "<linux/of.h>" not in gt:
+            kgsl_gov.write_text("#include <linux/of.h>\n" + gt)
+            print("[overlay] Added <linux/of.h> to graphics-kernel/governor_msm_adreno_tz.c")
+
+    # 3c. Fix AOSP 6.12.119 1-arg drm_fb_helper_restore_fbdev_mode_unlocked in display-drivers/msm/msm_drv.c
+    msm_drv = dodge_mods / "qcom/opensource/display-drivers/msm/msm_drv.c"
+    if msm_drv.exists():
+        mt = msm_drv.read_text(errors="replace")
+        if "LINUX_VERSION_CODE >= KERNEL_VERSION(6, 12, 112)" in mt:
+            mt = mt.replace(
+                "#if (LINUX_VERSION_CODE >= KERNEL_VERSION(6, 12, 112))",
+                "#if 0 /* AOSP android16-6.12-lts 6.12.119 keeps 1-arg drm_fb_helper_restore_fbdev_mode_unlocked */",
+            )
+            msm_drv.write_text(mt)
+            print("[overlay] Fixed 1-arg drm_fb_helper_restore_fbdev_mode_unlocked in display-drivers/msm/msm_drv.c")
+
     # 4. Fix 6.12 APIs in Xiaomi standalone OOT modules (touch-driver, st, nxp)
     for sub in ("xiaomi/touch-driver", "st/opensource", "nxp/opensource"):
         p = xiaomi_mods / sub
@@ -543,12 +563,21 @@ def overlay_xiaomi_oot(xiaomi_mods: Path, dodge_mods: Path):
     syna_xm = xiaomi_mods / "xiaomi/touch-driver/o2/syna_xiaomi_driver.c"
     if syna_xm.exists():
         t = syna_xm.read_text(errors="replace")
+        hdrs = ""
         if "<linux/vmalloc.h>" not in t:
-            t = "#include <linux/vmalloc.h>\n" + t
-        # Guard syna_tmd_signal_work if its definition is under an inactive #ifdef
+            hdrs += "#include <linux/vmalloc.h>\n"
+        if "<linux/spi/spi.h>" not in t:
+            hdrs += "#include <linux/spi/spi.h>\n"
+        if hdrs:
+            t = hdrs + t
+        # Guard syna_tmd_signal_work & syna_tcm_enable_touch_raw when optional feature macros are unset
         t = t.replace(
             "INIT_DELAYED_WORK(&tcm->signal_work, syna_tmd_signal_work);",
             "#ifdef CONFIG_TOUCH_FACTORY_BUILD\n\tINIT_DELAYED_WORK(&tcm->signal_work, syna_tmd_signal_work);\n#endif",
+        )
+        t = t.replace(
+            "\tsyna_tcm_enable_touch_raw(0);",
+            "#ifdef CONFIG_TOUCH_FACTORY_BUILD\n\tsyna_tcm_enable_touch_raw(0);\n#endif",
         )
         syna_xm.write_text(t)
 

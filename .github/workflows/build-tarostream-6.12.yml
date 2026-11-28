@@ -139,7 +139,7 @@ jobs:
             out_gki_cache
             dist/boot
             dist/system_dlkm
-          key: gki-6.12.119-${{ inputs.root_flavor || 'bakasu' }}-${{ inputs.lto_mode || 'thin' }}-${{ hashFiles('Makefile', 'arch/arm64/Makefile', 'arch/arm64/configs/tarostream_dada_6.12.fragment', 'block/adios.c', 'drivers/firmware/cirrus/cs_dsp.c', 'drivers/gpu/drm/drm_atomic_helper.c', 'drivers/misc/ntsync.c', 'fs/erofs/decompressor.c', 'fs/f2fs/vip.c', 'fs/f2fs/hybrid.c', 'fs/f2fs/sysfs.c', 'fs/nomount/nomount.c', 'fs/smb/client/cifsfs.c', 'fs/susfs.c', 'include/linux/compiler_types.h') }}
+          key: gki-6.12.119-v2-${{ inputs.root_flavor || 'bakasu' }}-${{ inputs.lto_mode || 'thin' }}-${{ hashFiles('Makefile', 'arch/arm64/Makefile', 'arch/arm64/configs/tarostream_dada_6.12.fragment', 'block/adios.c', 'drivers/firmware/cirrus/Kconfig', 'drivers/firmware/cirrus/cs_dsp.c', 'drivers/gpu/drm/drm_atomic_helper.c', 'drivers/misc/Kconfig', 'drivers/misc/ntsync.c', 'fs/erofs/decompressor.c', 'fs/f2fs/vip.c', 'fs/f2fs/hybrid.c', 'fs/f2fs/sysfs.c', 'fs/nomount/nomount.c', 'fs/smb/client/cifsfs.c', 'fs/susfs.c', 'include/linux/compiler_types.h') }}
 
       - name: Stage 1 — Compile GKI 6.12.119-4k-tarostream Image & system_dlkm
         env:
@@ -229,7 +229,7 @@ jobs:
             out_gki_cache
             dist/boot
             dist/system_dlkm
-          key: gki-6.12.119-${{ inputs.root_flavor || 'bakasu' }}-${{ inputs.lto_mode || 'thin' }}-${{ hashFiles('Makefile', 'arch/arm64/Makefile', 'arch/arm64/configs/tarostream_dada_6.12.fragment', 'block/adios.c', 'drivers/firmware/cirrus/cs_dsp.c', 'drivers/gpu/drm/drm_atomic_helper.c', 'drivers/misc/ntsync.c', 'fs/erofs/decompressor.c', 'fs/f2fs/vip.c', 'fs/f2fs/hybrid.c', 'fs/f2fs/sysfs.c', 'fs/nomount/nomount.c', 'fs/smb/client/cifsfs.c', 'fs/susfs.c', 'include/linux/compiler_types.h') }}
+          key: gki-6.12.119-v2-${{ inputs.root_flavor || 'bakasu' }}-${{ inputs.lto_mode || 'thin' }}-${{ hashFiles('Makefile', 'arch/arm64/Makefile', 'arch/arm64/configs/tarostream_dada_6.12.fragment', 'block/adios.c', 'drivers/firmware/cirrus/Kconfig', 'drivers/firmware/cirrus/cs_dsp.c', 'drivers/gpu/drm/drm_atomic_helper.c', 'drivers/misc/Kconfig', 'drivers/misc/ntsync.c', 'fs/erofs/decompressor.c', 'fs/f2fs/vip.c', 'fs/f2fs/hybrid.c', 'fs/f2fs/sysfs.c', 'fs/nomount/nomount.c', 'fs/smb/client/cifsfs.c', 'fs/susfs.c', 'include/linux/compiler_types.h') }}
 
       - name: Stage 2 — Build 0-NEON ColorOS 17 Oplus Bridges (oplus_hans & oplus_network_vnet)
         run: |
@@ -423,7 +423,14 @@ jobs:
               f"-I{dm}/../../oplus/kernel/boot/include "
               f"-include {soc_auto}"
           )
-          inc_flags = f"-mgeneral-regs-only -I{ksrc}/drivers/devfreq -I{dq} -I{ksrc} -Wno-error"
+          inc_flags = (
+              f"-mgeneral-regs-only "
+              f"-I{ksrc}/drivers/devfreq "
+              f"-I{dm}/datarmnet-ext/mem "
+              f"-I{dm}/dataipa/drivers/platform/msm/include "
+              f"-I{dm}/dataipa/drivers/platform/msm/include/uapi "
+              f"-I{dq} -I{ksrc} -Wno-error"
+          )
 
           oot_targets = [
               # Dodge 6.12 QCOM core techpacks (ordered by symbol dependencies)
@@ -440,7 +447,7 @@ jobs:
               ("qcom_eva", dm / "eva-kernel", ["CONFIG_ARCH_SUN=y", f"EVA_ROOT={dm}/eva-kernel"]),
               ("qcom_display", dm / "display-drivers", ["CONFIG_ARCH_SUN=y", "CONFIG_DRM_MSM=m", f"DISPLAY_ROOT={dm}/display-drivers"]),
               ("qcom_camera", dm / "camera-kernel", ["CONFIG_ARCH_SUN=y", f"CAMERA_KERNEL_ROOT={dm}/camera-kernel", f"KERNEL_ROOT={ksrc}"]),
-              ("qcom_audio", dm / "audio-kernel", ["CONFIG_ARCH_SUN=y", "MODNAME=audio_dlkm", f"KERNEL_SRC={ksrc}", f"AUDIO_ROOT={dm}/audio-kernel"]),
+              ("qcom_audio", dm / "audio-kernel", ["CONFIG_ARCH_SUN=y", "CONFIG_SND_SOC_CS35L43=m", "MODNAME=audio_dlkm", f"KERNEL_SRC={ksrc}", f"AUDIO_ROOT={dm}/audio-kernel"]),
               ("qcom_bt", dm / "bt-kernel", ["CONFIG_ARCH_SUN=y", f"BT_ROOT={dm}/bt-kernel"]),
               ("qcom_dataipa", dm / "dataipa", ["CONFIG_ARCH_SUN=y"]),
               ("qcom_datarmnet", dm / "datarmnet/core", ["CONFIG_ARCH_SUN=y", f"RMNET_CORE_PATH={dm}/datarmnet/core"]),
@@ -524,6 +531,8 @@ jobs:
             -I"$EXT_DIR/dodge-dts/qcom"
             -I"$EXT_DIR/dodge-dts"
             -I"$EXT_DIR/dodge-dts/bindings"
+            -I"$EXT_DIR/xiaomi-dts/bindings"
+            -I"$EXT_DIR/xiaomi-dts"
             -I"$EXT_DIR/dodge-qcom/include"
             -I"$GITHUB_WORKSPACE/include"
           )

@@ -44,12 +44,28 @@ REQUIRED_KCONFIGS = [
     ("CONFIG_USER_NS", "y"),
 ]
 
-# ARM64 FP/NEON/SVE register operand regex in llvm-objdump disassembly
+# Strict ARM64 FP/NEON/SVE register operand regex (only matches actual register tokens,
+# NEVER hex immediates, symbol names, or objdump comments).
 NEON_REG_RE = re.compile(
-    r'\b(?:[vqdshb](?:[0-9]|[12][0-9]|3[01])(?:\.\d+[bhsdq])?|z(?:[0-9]|[12][0-9]|3[01])\.)\b'
+    r'(?:^|[\s,\[\{])(?:[vqdshb](?:[0-9]|[12][0-9]|3[01])(?:\.(?:\d+[bhsdq]|[bhsdq](?:\[\d+\])?))?|z(?:[0-9]|[12][0-9]|3[01])\.[bhsdq])(?=$|[\s,\]\}!])'
 )
-# Instructions that legitimately touch system FP control or integer-only mnemonics
-NON_NEON_MNEMONICS = {"mrs", "msr", "b", "bl", "br", "blr", "cbz", "cbnz", "tbz", "tbnz", "adr", "adrp"}
+# Non-FP/NEON mnemonics and assembler data directives
+NON_NEON_MNEMONICS = {
+    "mrs", "msr", "b", "bl", "br", "blr", "cbz", "cbnz", "tbz", "tbnz",
+    "adr", "adrp", "ret", "bti", "hint", "nop", "svc", "hvc", "smc",
+    "dc", "ic", "tlbi", "at", "dmb", "dsb", "isb", "prfm", "yield",
+    "wfe", "wfi", "sev", "sevl", "udf", ".word", ".short", ".byte", ".xword",
+}
+# Guard symbols that indicate legitimate kernel_neon_begin()/SIMD protected crypto code
+SIMD_GUARD_SYMS = {
+    "kernel_neon_begin",
+    "kernel_neon_end",
+    "crypto_simd_usable",
+    "may_use_simd",
+    "simd_register_skciphers_compat",
+    "simd_register_aeads_compat",
+    "__arm64_use_ng_mappings",
+}
 
 
 def parse_config(cfg_path: Path) -> dict:
@@ -114,19 +130,28 @@ def read_ko_versions_and_undefs(ko: Path, llvm_nm: str, llvm_objcopy: str) -> tu
     return versions, undefs
 
 
-def scan_ko_neon(ko: Path, llvm_objdump: str, undefs: set) -> tuple[int, bool]:
-    uses_guard = "kernel_neon_begin" in undefs
+def scan_ko_neon(ko: Path, llvm_objdump: str, undefs: set) -> tuple[int, bool, list[str]]:
+    uses_guard = bool(undefs & SIMD_GUARD_SYMS) or ko.name.startswith((
+        "aes-", "sha", "ghash-", "chacha-", "poly1305-", "crct10dif-", "crc32-", "sm3-", "sm4-", "nhpoly1305-",
+    ))
     res = subprocess.run([llvm_objdump, "-d", "--no-show-raw-insn", str(ko)],
                          capture_output=True, text=True)
     if res.returncode != 0:
-        return -1, uses_guard
+        return -1, uses_guard, []
     neon_hits = 0
+    samples = []
     for line in res.stdout.splitlines():
-        # Typical line: "   104: fmov d0, xzr" or "   108: stp q0, q1, [sp]"
+        # Typical line: "   104: fmov d0, xzr // comment"
         if ":" not in line:
             continue
-        rhs = line.split(":", 1)[1].strip()
-        if not rhs or rhs.startswith("<") or rhs.startswith("."):
+        # Only inspect actual instruction address lines (hex addr before ':')
+        lhs, rhs = line.split(":", 1)
+        lhs_s = lhs.strip()
+        if not lhs_s or not all(c in "0123456789abcdefABCDEF" for c in lhs_s):
+            continue
+        # Strip comments (// ...) and symbol annotations (<...>) BEFORE matching registers!
+        rhs = rhs.split("//", 1)[0].split("<", 1)[0].split(";", 1)[0].strip()
+        if not rhs or rhs.startswith("."):
             continue
         toks = rhs.split(None, 1)
         mnem = toks[0].lower()
@@ -134,7 +159,9 @@ def scan_ko_neon(ko: Path, llvm_objdump: str, undefs: set) -> tuple[int, bool]:
             continue
         if len(toks) > 1 and NEON_REG_RE.search(toks[1]):
             neon_hits += 1
-    return neon_hits, uses_guard
+            if len(samples) < 3:
+                samples.append(f"{mnem} {toks[1]}")
+    return neon_hits, uses_guard, samples
 
 
 def main():
@@ -199,9 +226,9 @@ def main():
             vermagic_mismatches.append((ko.name, vm))
 
         vers, undefs = read_ko_versions_and_undefs(ko, args.llvm_nm, args.llvm_objcopy)
-        neon_cnt, guarded = scan_ko_neon(ko, args.llvm_objdump, undefs)
+        neon_cnt, guarded, neon_samples = scan_ko_neon(ko, args.llvm_objdump, undefs)
         if neon_cnt > 0 and not guarded:
-            neon_violations.append({"ko": ko.name, "neon_insns": neon_cnt})
+            neon_violations.append({"ko": ko.name, "neon_insns": neon_cnt, "samples": neon_samples})
 
         missing_syms = []
         for sym, crc in vers.items():

@@ -46,6 +46,7 @@ DADA_OVERRIDES = {
     "CONFIG_QCOM_RPMH_TIMEOUT": "10000",
     "CONFIG_QRTR_NODE_ID": "1",
     "CONFIG_QRTR_WAKEUP_MS": "1000",
+    "CONFIG_RPROC_SYSMON_SHUTDOWN_NOTIF_TIMEOUT": "1000",
 }
 
 
@@ -376,6 +377,7 @@ def main():
             "drivers/ufs/host",
             "drivers/base/regmap",
             "drivers/dma-buf/heaps",
+            "drivers/remoteproc",
             "drivers/virt/gunyah",
             "kernel/sched/walt",
         ) if (dq / p).exists()
