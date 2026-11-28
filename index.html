@@ -94,41 +94,41 @@
       <span class="pill">SM8750 6.12 Ref: <code>Dodge-CLO/celerity-6.12</code></span>
       <span class="pill">Dada HW Ref: <code>ilertnost/lineage-24.0-oss (6.6.144)</code></span>
       <span class="pill">Live Snapshot: <code>609</code> active modules</span>
-      <span class="pill">Updated: <code>2026-11-29 02:36 +07:00</code></span>
+      <span class="pill">Updated: <code>2026-11-29 03:10 +07:00</code></span>
       <span class="pill"><a href="https://github.com/ampereforest/android_kernel_qcom_sm8750/tree/tarostream-6.12.119" target="_blank" rel="noopener">GitHub: <code>tarostream-6.12.119</code> &rarr;</a></span>
     </div>
   </header>
 
   <section class="live-banner">
     <div class="lb-head">
-      <div class="lb-title"><span class="lb-pulse"></span> What's Working &amp; Live Bring-Up Progress — Phase 3 (Step A -&gt; Step B) — Recovery Complete &amp; 6.12.119 Porting Active</div>
-      <div><span class="badge b-port">ACTIVE BRING-UP &bull; 45% Complete</span></div>
+      <div class="lb-title"><span class="lb-pulse"></span> What's Working &amp; Live Bring-Up Progress — Phase 3 (Step B) — Core 6.12.119 Kernel, Dada Drivers &amp; DCM Ported; Wiring GitHub Actions CI</div>
+      <div><span class="badge b-port">PORTING COMPLETE -&gt; CI NEXT &bull; 65% Complete</span></div>
     </div>
-    <div class="lb-bar"><div class="lb-fill" style="width:45%"></div></div>
+    <div class="lb-bar"><div class="lb-fill" style="width:65%"></div></div>
     <div class="ww-grid">
         <div class="ww-item">
-          <div class="ww-top"><strong>Live v7.10 Reference Audit</strong><span class="badge b-ready">VERIFIED</span></div>
-          <div class="ww-desc">609 live modules, 8,073 Kconfigs, 28 F2FS mount flags, 24 ColorOS/Xiaomi ELFs mapped read-only on dada.</div>
+          <div class="ww-top"><strong>Live v7.10 Reference &amp; Thermal Baseline</strong><span class="badge b-ready">VERIFIED</span></div>
+          <div class="ww-desc">609 live modules, 8,073 Kconfigs, 27/27 F2FS /data mount flags, 24 ColorOS ELFs &amp; thermal/heat stack mapped read-only.</div>
         </div>
         <div class="ww-item">
-          <div class="ww-top"><strong>AOSP 6.12.119 Base Branch</strong><span class="badge b-ready">VERIFIED</span></div>
-          <div class="ww-desc">Clean Linux 6.12.119 (android16-6.12-lts @ 2b5d34ceceb6) bootstrapped to tarostream-6.12.119 (c0789dc5b2).</div>
+          <div class="ww-top"><strong>tarostream-6.12.119 Core Kernel Port</strong><span class="badge b-port">PORTED</span></div>
+          <div class="ww-desc">AOSP 6.12.119 + SUSFS v2.4.0 (0 rejects), NoMount, F2FS VIP/Hybrid, EROFS &gt;&gt;6, ADIOS, full NTsync, cs_dsp exports, Oryon ISA, WQ_POWER_EFFICIENT + RCU_LAZY + HZ_250 + BBR/FQ.</div>
         </div>
         <div class="ww-item">
-          <div class="ww-top"><strong>SUSFS v2.4.0 (gki-android16-6.12)</strong><span class="badge b-ready">VERIFIED</span></div>
-          <div class="ww-desc">50_add_susfs_in_gki-android16-6.12.patch dry-run verified with 0 rejects against AOSP 6.12.119.</div>
+          <div class="ww-top"><strong>Xiaomi dada Drivers &amp; RichTap Haptics</strong><span class="badge b-port">PORTED</span></div>
+          <div class="ww-desc">ilertnost mca/*, mitee/*, mi_thermal_interface, mi_fp, hwid, hl7603, ir-spi, gpio-mi-t1, xiaomi_wifi_gpio ported (35/35 .remove -&gt; void, 0 remaining).</div>
         </div>
         <div class="ww-item">
           <div class="ww-top"><strong>Oplus ColorOS 17 Bridges (0-NEON)</strong><span class="badge b-port">PORTED</span></div>
-          <div class="ww-desc">oplus_hans.c (176B genl wire ABI + 5 binder/sig hooks) &amp; oplus_network_vnet.c (ovnet0..2 + 6.12 sysctl) written with -mgeneral-regs-only.</div>
+          <div class="ww-desc">Clean 6.12 C reconstructions of oplus_hans.ko &amp; oplus_network_vnet.ko staged in .github/oot/oplus_bridges/ with -mgeneral-regs-only.</div>
         </div>
         <div class="ww-item">
-          <div class="ww-top"><strong>Host ext4 Loopback Workspace</strong><span class="badge b-port">ACTIVE</span></div>
-          <div class="ww-desc">16 GB sparse ext4 loop mount active at work_ext4/, bypassing host 7.0.0-43 ntfs3 MFT self-deadlock.</div>
+          <div class="ww-top"><strong>dada-closed-modules (port-6.12.119)</strong><span class="badge b-port">PORTED</span></div>
+          <div class="ww-desc">60 files updated (strlcpy-&gt;strscpy, no_llseek-&gt;noop_llseek, class_create, 43 .remove-&gt;void, 3 sysctl sentinels stripped, lb 6.12 guards) + Kbuild generator.</div>
         </div>
         <div class="ww-item">
-          <div class="ww-top"><strong>Kernel + OOT + DCM 6.12 Port &amp; CI</strong><span class="badge b-recon">IN PROGRESS</span></div>
-          <div class="ww-desc">Porting Dodge-CLO SM8750 6.12 + ilertnost dada drivers + tarostream stack + dada-closed-modules for GitHub Actions build.</div>
+          <div class="ww-top"><strong>GitHub Pages Live Dashboard</strong><span class="badge b-ready">VERIFIED</span></div>
+          <div class="ww-desc">Live at ampereforest.github.io/android_kernel_qcom_sm8750/ serving gh-pages with 30-subsystem matrix &amp; 639-module explorer.</div>
         </div></div>
     <details open>
       <summary style="cursor:pointer;font-size:12.5px;font-weight:600;color:#cbd5e1;margin-bottom:8px">Milestone Tracker (8 Bring-Up &amp; OTA Gates)</summary>
@@ -154,25 +154,25 @@
             <div class="ms-txt">Bootstrapped tarostream-6.12.119 (c0789dc5b2) via GitHub Actions and isolated local git checkouts inside 16 GB ext4 loop image.</div>
           </div>
         </div>
+        <div class="ms-step ms-done">
+          <div class="ms-dot">&#10003;</div>
+          <div class="ms-body">
+            <div class="ms-head"><code>M4</code> <strong>Live GitHub Pages Compatibility Matrix</strong> <span class="ms-ref">gh-pages @ de15e3b</span></div>
+            <div class="ms-txt">Published interactive 30-subsystem &amp; 639-module dashboard with live milestone tracking to ampereforest.github.io.</div>
+          </div>
+        </div>
+        <div class="ms-step ms-done">
+          <div class="ms-dot">&#10003;</div>
+          <div class="ms-body">
+            <div class="ms-head"><code>M5</code> <strong>tarostream-6.12.119 Kernel Core + Dada Drivers Port</strong> <span class="ms-ref">Checkpoint 3 (Actions 9-12)</span></div>
+            <div class="ms-txt">Ported SUSFS gki-android16-6.12, NoMount, F2FS VIP/Hybrid, EROFS &gt;&gt;6, ADIOS, NTsync, cs_dsp, Oryon ISA, thermal/power Kconfigs, and 35 dada drivers.</div>
+          </div>
+        </div>
         <div class="ms-step ms-run">
           <div class="ms-dot">&#9679;</div>
           <div class="ms-body">
-            <div class="ms-head"><code>M4</code> <strong>Live GitHub Pages Compatibility Matrix</strong> <span class="ms-ref">gh-pages</span></div>
-            <div class="ms-txt">Publishing interactive 30-subsystem &amp; 639-module dashboard with live milestone tracking to ampereforest.github.io.</div>
-          </div>
-        </div>
-        <div class="ms-step ms-pend">
-          <div class="ms-dot">&#9675;</div>
-          <div class="ms-body">
-            <div class="ms-head"><code>M5</code> <strong>tarostream-6.12.119 Kernel Core + Dada Drivers Port</strong> <span class="ms-ref">tarostream-6.12.119</span></div>
-            <div class="ms-txt">Merge Dodge-CLO SM8750 6.12, ilertnost dada drivers (mca, mitee, mi_thermal, mi_fp, haptics), BakaSU/KSU, SUSFS, NoMount, F2FS VIP/Hybrid, EROFS &gt;&gt;6.</div>
-          </div>
-        </div>
-        <div class="ms-step ms-pend">
-          <div class="ms-dot">&#9675;</div>
-          <div class="ms-body">
             <div class="ms-head"><code>M6</code> <strong>OOT Modules, dada-closed-modules &amp; 0-NEON Oplus Bridges</strong> <span class="ms-ref">port-6.12.119</span></div>
-            <div class="ms-txt">Port Dodge 6.12 OOT + Xiaomi overlays (mi_disp, touch, wlan, audio, nfc, dada DTS), DCM port-6.12.119, and oplus_hans / oplus_network_vnet.</div>
+            <div class="ms-txt">Ported DCM port-6.12.119 &amp; Oplus bridges; writing CI overlay/haptics/DTS script and pushing to GitHub Actions.</div>
           </div>
         </div>
         <div class="ms-step ms-pend">
