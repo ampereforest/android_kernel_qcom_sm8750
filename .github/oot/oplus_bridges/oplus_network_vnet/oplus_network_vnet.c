@@ -324,7 +324,7 @@ static const struct net_device_ops ovnet_netdev_ops = {
 	.ndo_open		= ovnet_open,
 	.ndo_stop		= ovnet_close,
 	.ndo_start_xmit		= ovnet_xmit,
-	.ndo_validate_address	= ovnet_validate_addr,
+	.ndo_validate_addr	= ovnet_validate_addr,
 };
 
 static void ovnet_dev_free(struct net_device *dev)
@@ -342,7 +342,8 @@ static void ovnet_setup(struct net_device *dev)
 	dev->tx_queue_len = 500;
 	dev->flags &= ~(IFF_NOARP | IFF_MULTICAST);
 	dev->features |= NETIF_F_SG | NETIF_F_FRAGLIST | NETIF_F_HW_CSUM |
-			 NETIF_F_GSO_SOFTWARE | NETIF_F_HIGHDMA | NETIF_F_LLTX;
+			 NETIF_F_GSO_SOFTWARE | NETIF_F_HIGHDMA ;
+	dev->lltx = true;
 	dev->hw_features |= dev->features;
 	dev->vlan_features |= dev->features;
 	dev->wanted_features |= dev->features;
