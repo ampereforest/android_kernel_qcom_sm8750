@@ -228,6 +228,21 @@ def merge_xiaomi_haptics_attrs(dodge_qcom: Path):
     mi_attrs_code = r"""
 /* Xiaomi 15 (dada) LRA calibration & frequency/vmax sysfs attributes
  * Preserved alongside Dodge-CLO RichTap support for ColorOS 17 vibrator HALs. */
+static ssize_t lra_calibration_store(const struct class *c,
+		const struct class_attribute *attr, const char *buf, size_t count)
+{
+	struct haptics_chip *chip = container_of(c,
+			struct haptics_chip, hap_class);
+	u32 val;
+
+	if (kstrtou32(buf, 0, &val))
+		return -EINVAL;
+	if (val)
+		chip->config.lra_calibrated = true;
+	return count;
+}
+static CLASS_ATTR_WO(lra_calibration);
+
 static ssize_t lra_calibration_check_show(const struct class *c,
 		const struct class_attribute *attr, char *buf)
 {
@@ -237,6 +252,29 @@ static ssize_t lra_calibration_check_show(const struct class *c,
 	return scnprintf(buf, PAGE_SIZE, "%d\n", chip->config.lra_calibrated ? 1 : 0);
 }
 static CLASS_ATTR_RO(lra_calibration_check);
+
+static ssize_t mi_custom_vmax_ctrl_store(const struct class *c,
+		const struct class_attribute *attr, const char *buf, size_t count)
+{
+	struct haptics_chip *chip = container_of(c,
+			struct haptics_chip, hap_class);
+	u32 val;
+
+	if (kstrtou32(buf, 0, &val))
+		return -EINVAL;
+	chip->config.vmax_mv = min_t(u32, val, 10000);
+	return count;
+}
+
+static ssize_t mi_custom_vmax_ctrl_show(const struct class *c,
+		const struct class_attribute *attr, char *buf)
+{
+	struct haptics_chip *chip = container_of(c,
+			struct haptics_chip, hap_class);
+
+	return scnprintf(buf, PAGE_SIZE, "%u\n", chip->config.vmax_mv);
+}
+static CLASS_ATTR_RW(mi_custom_vmax_ctrl);
 
 static ssize_t mi_f0_ctrl_store(const struct class *c,
 		const struct class_attribute *attr, const char *buf, size_t count)
@@ -315,7 +353,9 @@ static CLASS_ATTR_RO(mi_f0_check);
         idx = t.index(arr_anc)
         null_idx = t.index("\tNULL,", idx)
         add_entries = (
+            "\t&class_attr_lra_calibration.attr,\n"
             "\t&class_attr_lra_calibration_check.attr,\n"
+            "\t&class_attr_mi_custom_vmax_ctrl.attr,\n"
             "\t&class_attr_mi_f0_ctrl.attr,\n"
             "\t&class_attr_mi_vmax_ctrl.attr,\n"
             "\t&class_attr_mi_f0_check.attr,\n"

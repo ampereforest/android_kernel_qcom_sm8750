@@ -61,9 +61,9 @@ jobs:
             bc bison build-essential cpio curl device-tree-compiler flex git kmod \
             libelf-dev libncurses-dev libssl-dev lz4 python3 rsync unzip xz-utils zip zstd
 
-      - name: Cache AOSP Clang
+      - name: Restore AOSP Clang cache
         id: cache-clang
-        uses: actions/cache@v4
+        uses: actions/cache/restore@v4
         with:
           path: ${{ runner.temp }}/clang
           key: aosp-clang-v1-${{ inputs.clang_version || 'clang-r614150' }}
@@ -82,6 +82,13 @@ jobs:
           fi
           echo "${CLANG_DIR}/bin" >> "$GITHUB_PATH"
           "${CLANG_DIR}/bin/clang" --version | head -n 2
+
+      - name: Save AOSP Clang cache immediately
+        if: steps.cache-clang.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: ${{ runner.temp }}/clang
+          key: aosp-clang-v1-${{ inputs.clang_version || 'clang-r614150' }}
 
       - name: Integrate Root Provider (BakaSU / KernelSU) + SUSFS
         env:
