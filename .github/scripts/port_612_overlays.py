@@ -198,6 +198,36 @@ source "$(KCONFIG_EXT_PREFIX)drivers/input/fingerprint/mi_fp/Kconfig"
         mt = re.sub(r'source\s+"drivers/', 'source "$(KCONFIG_EXT_PREFIX)drivers/', mt)
         mca_k.write_text(mt)
 
+    # 6. Patch panel_event_notifier.h with Xiaomi thermal & HBM events
+    pen_h = dodge_qcom / "include/linux/soc/qcom/panel_event_notifier.h"
+    if pen_h.exists():
+        pt = pen_h.read_text(errors="replace")
+        if "PANEL_EVENT_NOTIFIER_CLIENT_THERMAL" not in pt:
+            pt = pt.replace(
+                "\tPANEL_EVENT_NOTIFIER_CLIENT_MAX",
+                "\tPANEL_EVENT_NOTIFIER_CLIENT_THERMAL,\n\tPANEL_EVENT_NOTIFIER_CLIENT_MAX",
+                1,
+            )
+        if "DRM_PANEL_EVENT_HBM_ON" not in pt:
+            pt = pt.replace(
+                "\tDRM_PANEL_EVENT_MAX",
+                "\tDRM_PANEL_EVENT_HBM_ON,\n\tDRM_PANEL_EVENT_HBM_OFF,\n\tDRM_PANEL_EVENT_MAX",
+                1,
+            )
+        pen_h.write_text(pt)
+
+    # 7. Patch battery_charger.h so XM_POWER_SUPPLY (MCA) provides qti_battery_charger_* & hboost_*
+    bc_h = dodge_qcom / "include/linux/soc/qcom/battery_charger.h"
+    if bc_h.exists():
+        bt = bc_h.read_text(errors="replace")
+        if "CONFIG_XM_POWER_SUPPLY" not in bt:
+            bt = bt.replace(
+                "#if IS_ENABLED(CONFIG_QTI_BATTERY_CHARGER)",
+                "#if IS_ENABLED(CONFIG_QTI_BATTERY_CHARGER) || IS_ENABLED(CONFIG_XM_POWER_SUPPLY)",
+                1,
+            )
+            bc_h.write_text(bt)
+
     # Ensure -mgeneral-regs-only across all added subdirs
     for mk in (dodge_qcom / "drivers/power/supply/mca/Kbuild",
                dodge_qcom / "drivers/misc/mitee/Makefile",
@@ -206,7 +236,7 @@ source "$(KCONFIG_EXT_PREFIX)drivers/input/fingerprint/mi_fp/Kconfig"
             t = mk.read_text()
             if "-mgeneral-regs-only" not in t:
                 mk.write_text("ccflags-y += -mgeneral-regs-only\n" + t)
-    print("[overlay] Wired dada Kconfig & Makefile hooks into dodge-sm8750-qcom")
+    print("[overlay] Wired dada Kconfig, QCOM header bridges & Makefile hooks into dodge-sm8750-qcom")
 
 
 def merge_xiaomi_haptics_attrs(dodge_qcom: Path):
@@ -347,13 +377,23 @@ static CLASS_ATTR_RO(mi_f0_check);
         "val = min_t(u32, val, 10000);"
     )
 
+    has_lra_cal = "lra_calibration_store" in t
+    if has_lra_cal:
+        # Remove our duplicate lra_calibration_store/CLASS_ATTR_WO(lra_calibration) since Dodge already defines it
+        mi_attrs_code = re.sub(
+            r"static ssize_t lra_calibration_store\(.*?static CLASS_ATTR_WO\(lra_calibration\);\n?",
+            "",
+            mi_attrs_code,
+            flags=re.S,
+        )
+
     arr_anc = "static struct attribute *hap_class_attrs[] = {"
     if arr_anc in t:
         t = t.replace(arr_anc, mi_attrs_code + "\n" + arr_anc, 1)
         idx = t.index(arr_anc)
         null_idx = t.index("\tNULL,", idx)
         add_entries = (
-            "\t&class_attr_lra_calibration.attr,\n"
+            ("" if has_lra_cal else "\t&class_attr_lra_calibration.attr,\n") +
             "\t&class_attr_lra_calibration_check.attr,\n"
             "\t&class_attr_mi_custom_vmax_ctrl.attr,\n"
             "\t&class_attr_mi_f0_ctrl.attr,\n"
@@ -362,7 +402,7 @@ static CLASS_ATTR_RO(mi_f0_check);
         )
         t = t[:null_idx] + add_entries + t[null_idx:]
         hap.write_text(t)
-        print("[overlay] Merged Xiaomi LRA attrs onto Dodge RichTap qcom-hv-haptics.c")
+        print(f"[overlay] Merged Xiaomi LRA attrs onto Dodge RichTap qcom-hv-haptics.c (has_lra_cal={has_lra_cal})")
     else:
         print("[overlay] WARN: hap_class_attrs[] anchor not found in qcom-hv-haptics.c")
 
@@ -437,7 +477,7 @@ def overlay_xiaomi_oot(xiaomi_mods: Path, dodge_mods: Path):
         shutil.copytree(mi_disp_src, mi_disp_dst)
         fix_612_apis_in_tree(mi_disp_dst)
 
-    # 2. Copy Xiaomi cs35l43 codec into dodge audio-kernel
+    # 2. Copy Xiaomi cs35l43 codec into dodge audio-kernel & fix audio-kernel infinite recursion (obj-y += ./)
     cs_src = xiaomi_mods / "qcom/opensource/audio-kernel/asoc/codecs/cs35l43"
     cs_dst = dodge_mods / "qcom/opensource/audio-kernel/asoc/codecs/cs35l43"
     if cs_src.exists():
@@ -450,6 +490,24 @@ def overlay_xiaomi_oot(xiaomi_mods: Path, dodge_mods: Path):
             h_dst.parent.mkdir(parents=True, exist_ok=True)
             shutil.copy2(h_src, h_dst)
         fix_612_apis_in_tree(cs_dst)
+
+    codecs_kb = dodge_mods / "qcom/opensource/audio-kernel/asoc/codecs/Kbuild"
+    if codecs_kb.exists():
+        ck = codecs_kb.read_text(errors="replace")
+        ck_new = re.sub(r'(?m)^\s*obj-y\s*\+=\s*\./\s*$', '# removed infinite-recursion obj-y += ./', ck)
+        if ck_new != ck:
+            codecs_kb.write_text(ck_new)
+            print("[overlay] Removed infinite-recursion 'obj-y += ./' from audio-kernel/asoc/codecs/Kbuild")
+
+    audio_kb = dodge_mods / "qcom/opensource/audio-kernel/Kbuild"
+    if audio_kb.exists():
+        ak = audio_kb.read_text(errors="replace")
+        # Drop OnePlus-only oplus/ PA subdir on Xiaomi dada and add cs35l43/
+        ak = ak.replace("obj-y += oplus/", "# obj-y += oplus/ (disabled on Xiaomi dada)")
+        if "asoc/codecs/cs35l43/" not in ak and cs_dst.exists():
+            ak += "\nobj-y += asoc/codecs/cs35l43/\n"
+        audio_kb.write_text(ak)
+        print("[overlay] Updated audio-kernel/Kbuild for Xiaomi dada (cs35l43, no OnePlus oplus/ PA loop)")
 
     # 3. Fix 6.12 APIs in Xiaomi standalone OOT modules (touch-driver, st, nxp)
     for sub in ("xiaomi/touch-driver", "st/opensource", "nxp/opensource"):

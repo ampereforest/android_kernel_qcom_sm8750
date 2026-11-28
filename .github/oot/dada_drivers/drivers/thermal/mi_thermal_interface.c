@@ -587,10 +587,50 @@ static int usb_online_callback(struct notifier_block *nb, unsigned long event,
 	return NOTIFY_OK;
 }
 
+static int mi_probe_tz_get_temp(struct thermal_zone_device *tz, int *temp)
+{
+	*temp = 25000;
+	return 0;
+}
+
+static struct thermal_zone_device_ops mi_probe_tz_ops = {
+	.get_temp = mi_probe_tz_get_temp,
+};
+
+static const struct class *mi_get_thermal_class(void)
+{
+	static const char *const probe_zones[] = {
+		"socd", "cpu-0-0", "cpu-0-0-usr", "battery", "xo-therm", "skin-therm",
+	};
+	struct thermal_zone_device *tz;
+	const struct class *cls = NULL;
+	size_t i;
+
+	if (board_sensor) {
+		tz = thermal_zone_get_zone_by_name(board_sensor);
+		if (!IS_ERR(tz))
+			return thermal_zone_device(tz)->class;
+	}
+	for (i = 0; i < ARRAY_SIZE(probe_zones); i++) {
+		tz = thermal_zone_get_zone_by_name(probe_zones[i]);
+		if (!IS_ERR(tz))
+			return thermal_zone_device(tz)->class;
+	}
+	tz = thermal_zone_device_register_with_trips("mi_therm_cls_probe",
+						     NULL, 0, NULL,
+						     &mi_probe_tz_ops, NULL,
+						     0, 0);
+	if (!IS_ERR(tz)) {
+		cls = thermal_zone_device(tz)->class;
+		thermal_zone_device_unregister(tz);
+	}
+	return cls;
+}
+
 static struct device *mi_thermal_create_dev(const char *name,
 					    const struct attribute_group **groups)
 {
-	const struct class *thermal_class = thermal_class_get();
+	const struct class *thermal_class = mi_get_thermal_class();
 
 	if (!thermal_class)
 		return ERR_PTR(-ENODEV);

@@ -18,6 +18,7 @@
 #include <linux/slab.h>
 #include <linux/string.h>
 #include <linux/types.h>
+#include <linux/version.h>
 
 #include "mitee_msgq.h"
 #include "mitee_private.h"
@@ -50,9 +51,13 @@ static struct file *mitee_current_exe_file(void)
 		return NULL;
 
 	rcu_read_lock();
+#if LINUX_VERSION_CODE >= KERNEL_VERSION(6, 7, 0)
+	exe_file = get_file_rcu(&mm->exe_file);
+#else
 	exe_file = rcu_dereference(mm->exe_file);
 	if (exe_file && !get_file_rcu(exe_file))
 		exe_file = NULL;
+#endif
 	rcu_read_unlock();
 
 	return exe_file;
