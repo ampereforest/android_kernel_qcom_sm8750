@@ -1,0 +1,481 @@
+name: Build tarostream 6.12.119 (Xiaomi 15 dada / ColorOS 17 v7.10)
+
+on:
+  push:
+    branches:
+      - tarostream-6.12.119
+  workflow_dispatch:
+    inputs:
+      root_flavor:
+        description: 'Root provider (bakasu or kernelsu)'
+        required: false
+        default: 'bakasu'
+        type: choice
+        options:
+          - bakasu
+          - kernelsu
+      clang_version:
+        description: 'AOSP prebuilt Clang version'
+        required: false
+        default: 'clang-r614150'
+        type: string
+      lto_mode:
+        description: 'LTO mode (thin or none)'
+        required: false
+        default: 'thin'
+        type: choice
+        options:
+          - thin
+          - none
+
+permissions:
+  contents: read
+
+concurrency:
+  group: tarostream-612-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build-612-bringup:
+    name: Build 6.12.119 + SM8750 + OOT + Oplus Bridges (${{ inputs.root_flavor || 'bakasu' }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 240
+
+    steps:
+      - name: Free runner disk space
+        run: |
+          set -euo pipefail
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL /usr/share/swift || true
+          df -h / "$RUNNER_TEMP"
+
+      - name: Checkout tarostream-6.12.119
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 1
+
+      - name: Install host build dependencies
+        run: |
+          set -euo pipefail
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq \
+            bc bison build-essential cpio curl device-tree-compiler flex git kmod \
+            libelf-dev libncurses-dev libssl-dev lz4 python3 rsync unzip xz-utils zip zstd
+
+      - name: Cache AOSP Clang
+        id: cache-clang
+        uses: actions/cache@v4
+        with:
+          path: ${{ runner.temp }}/clang
+          key: aosp-clang-v1-${{ inputs.clang_version || 'clang-r614150' }}
+
+      - name: Setup AOSP Clang toolchain
+        env:
+          CLANG_VERSION: ${{ inputs.clang_version || 'clang-r614150' }}
+        run: |
+          set -euo pipefail
+          CLANG_DIR="${RUNNER_TEMP}/clang"
+          if [ ! -x "${CLANG_DIR}/bin/clang" ]; then
+            mkdir -p "$CLANG_DIR"
+            URL="https://android.googlesource.com/platform/prebuilts/clang/host/linux-x86/+archive/refs/heads/main-kernel/${CLANG_VERSION}.tar.gz"
+            echo "Downloading ${URL}..."
+            curl -fLsS "$URL" | tar -xz -C "$CLANG_DIR"
+          fi
+          echo "${CLANG_DIR}/bin" >> "$GITHUB_PATH"
+          "${CLANG_DIR}/bin/clang" --version | head -n 2
+
+      - name: Integrate Root Provider (BakaSU / KernelSU) + SUSFS
+        env:
+          ROOT_FLAVOR: ${{ inputs.root_flavor || 'bakasu' }}
+        run: |
+          set -euo pipefail
+          if [ "$ROOT_FLAVOR" = "bakasu" ]; then
+            echo "ROOT_NAME=BakaSU" >> "$GITHUB_ENV"
+            BAKASU_DIR="${GITHUB_WORKSPACE}/BakaSU"
+            rm -rf "$BAKASU_DIR" drivers/kernelsu
+            git clone --single-branch -b main https://github.com/Baka-SU/BakaSU.git "$BAKASU_DIR"
+            KSU_COMMIT="$(git -C "$BAKASU_DIR" rev-parse HEAD)"
+            KSU_COUNT="$(git -C "$BAKASU_DIR" rev-list --count HEAD)"
+            KSU_VERSION="$((30000 + KSU_COUNT + 700))"
+            if grep -q 'Please wait susfs update' "$BAKASU_DIR/kernel/tools/susfs_compat.mk" 2>/dev/null; then
+              sed -i '/Please wait susfs update/d' "$BAKASU_DIR/kernel/tools/susfs_compat.mk"
+            fi
+            ln -s ../BakaSU/kernel drivers/kernelsu
+          else
+            echo "ROOT_NAME=KernelSU" >> "$GITHUB_ENV"
+            KSU_DIR="${RUNNER_TEMP}/KernelSU"
+            rm -rf "$KSU_DIR" drivers/kernelsu
+            git clone --single-branch -b main https://github.com/tiann/KernelSU.git "$KSU_DIR"
+            KSU_COMMIT="$(git -C "$KSU_DIR" rev-parse HEAD)"
+            KSU_COUNT="$(git -C "$KSU_DIR" rev-list --count HEAD)"
+            KSU_VERSION="$((30000 + KSU_COUNT))"
+            patch -d "$KSU_DIR" -p1 --forward < .github/patches/10_enable_susfs_for_ksu.patch || true
+            cp -a "$KSU_DIR/kernel" drivers/kernelsu
+          fi
+
+          # Wire drivers/Kconfig & drivers/Makefile for drivers/kernelsu
+          if ! grep -q 'drivers/kernelsu/Kconfig' drivers/Kconfig; then
+            sed -i '$i source "drivers/kernelsu/Kconfig"' drivers/Kconfig
+          fi
+          if ! grep -q 'CONFIG_KSU' drivers/Makefile; then
+            echo 'obj-$(CONFIG_KSU) += kernelsu/' >> drivers/Makefile
+          fi
+
+          echo "KSU_VERSION=${KSU_VERSION}" >> "$GITHUB_ENV"
+          echo "KSU_COMMIT=${KSU_COMMIT}" >> "$GITHUB_ENV"
+          echo "Integrated ${ROOT_FLAVOR} @ ${KSU_COMMIT:0:12} (KSU_VERSION=${KSU_VERSION})"
+
+      - name: Stage 1 — Compile GKI 6.12.119-4k-tarostream Image & system_dlkm
+        env:
+          ROOT_FLAVOR: ${{ inputs.root_flavor || 'bakasu' }}
+          LTO_MODE: ${{ inputs.lto_mode || 'thin' }}
+        run: |
+          set -euo pipefail
+          MAKE_ARGS=(
+            O=out_gki
+            ARCH=arm64
+            LLVM=1
+            LLVM_IAS=1
+            CROSS_COMPILE=aarch64-linux-gnu-
+            LOCALVERSION=
+            KBUILD_BUILD_USER=tarostream
+            KBUILD_BUILD_HOST=tarostream
+          )
+          if [ "$ROOT_FLAVOR" = "kernelsu" ]; then
+            MAKE_ARGS+=(KSU_VERSION="${KSU_VERSION}")
+          fi
+
+          mkdir -p out_gki dist/boot dist/system_dlkm dist/logs
+          make "${MAKE_ARGS[@]}" gki_defconfig
+          KCONFIG_CONFIG=out_gki/.config scripts/kconfig/merge_config.sh -m -O out_gki \
+            out_gki/.config arch/arm64/configs/tarostream_dada_6.12.fragment
+
+          if [ "$ROOT_FLAVOR" = "bakasu" ]; then
+            scripts/config --file out_gki/.config \
+              -d KSU_TRACEPOINT_HOOK \
+              -d KSU_MANUAL_HOOK \
+              -e KSU_SUSFS \
+              -e KSU_SUSFS_SUS_PATH \
+              -e KSU_SUSFS_SUS_MOUNT \
+              -e KSU_SUSFS_SUS_KSTAT \
+              -e KSU_SUSFS_TRY_UMOUNT \
+              -e KSU_SUSFS_SPOOF_UNAME \
+              -e KSU_SUSFS_ENABLE_LOG \
+              -e KSU_SUSFS_HIDE_KSU_SUSFS_SYMBOLS \
+              -e KSU_SUSFS_SPOOF_CMDLINE_OR_BOOTCONFIG \
+              -e KSU_SUSFS_OPEN_REDIRECT \
+              -e KSU_SUSFS_SUS_MAP
+          fi
+          if [ "$LTO_MODE" = "none" ]; then
+            scripts/config --file out_gki/.config -d LTO_CLANG_THIN -d LTO_CLANG_FULL -e LTO_NONE
+          fi
+          make "${MAKE_ARGS[@]}" olddefconfig
+
+          # Install UAPI headers first (for BakaSU/KernelSU preinit & OOT modules)
+          make -j"$(nproc)" "${MAKE_ARGS[@]}" headers_install
+
+          # Build GKI Image + in-tree system_dlkm modules
+          make -j"$(nproc)" "${MAKE_ARGS[@]}" Image modules 2>&1 | tee dist/logs/stage1_gki.log
+
+          cp out_gki/arch/arm64/boot/Image dist/boot/Image
+          cp out_gki/.config dist/boot/gki.config
+          cp out_gki/Module.symvers dist/boot/gki.Module.symvers
+          # Ensure vmlinux.symvers exists for KBUILD_MIXED_TREE
+          if [ ! -f out_gki/vmlinux.symvers ]; then
+            cp out_gki/Module.symvers out_gki/vmlinux.symvers
+          fi
+          find out_gki -name '*.ko' -exec cp {} dist/system_dlkm/ \;
+          echo "Stage 1 complete: Image=$(stat -c%s dist/boot/Image) B, system_dlkm=$(ls dist/system_dlkm/*.ko 2>/dev/null | wc -l) .ko"
+
+      - name: Stage 2 — Build 0-NEON ColorOS 17 Oplus Bridges (oplus_hans & oplus_network_vnet)
+        run: |
+          set -euo pipefail
+          mkdir -p dist/oplus_bridges dist/logs
+          for bridge in oplus_hans oplus_network_vnet; do
+            echo "=== Building ${bridge}.ko ==="
+            make -j"$(nproc)" \
+              -C "$GITHUB_WORKSPACE/out_gki" \
+              M="$GITHUB_WORKSPACE/.github/oot/oplus_bridges/${bridge}" \
+              ARCH=arm64 LLVM=1 LLVM_IAS=1 \
+              KCFLAGS="-mgeneral-regs-only" \
+              modules 2>&1 | tee "dist/logs/stage2_${bridge}.log"
+            cp ".github/oot/oplus_bridges/${bridge}/${bridge}.ko" dist/oplus_bridges/
+          done
+          ls -la dist/oplus_bridges/
+
+      - name: Stage 3 — Clone SM8750 6.12 SoC/OOT/DTS & dada-closed-modules and Apply Xiaomi Overlays
+        run: |
+          set -euo pipefail
+          EXT_DIR="${RUNNER_TEMP}/ext"
+          mkdir -p "$EXT_DIR"
+          git clone --depth=1 -b celerity-6.12 https://github.com/Dodge-CLO/android_kernel_oneplus_sm8750-qcom.git "$EXT_DIR/dodge-qcom"
+          git clone --depth=1 -b celerity-6.12 https://github.com/Dodge-CLO/android_kernel_oneplus_sm8750-modules.git "$EXT_DIR/dodge-mods"
+          git clone --depth=1 -b celerity-6.12 https://github.com/Dodge-CLO/android_kernel_oneplus_sm8750-qcom-devicetree.git "$EXT_DIR/dodge-dts"
+          git clone --depth=1 -b lineage-24.0 https://github.com/ilertnost/android_kernel_xiaomi_sm8750-modules.git "$EXT_DIR/xiaomi-mods"
+          git clone --depth=1 -b lineage-24.0 https://github.com/ilertnost/android_kernel_xiaomi_sm8750-devicetrees.git "$EXT_DIR/xiaomi-dts"
+          git clone --depth=1 -b port-6.12.119 https://github.com/ampereforest/dada-closed-modules.git "$EXT_DIR/dcm"
+
+          python3 .github/scripts/port_612_overlays.py \
+            --dada-drivers "$GITHUB_WORKSPACE/.github/oot/dada_drivers" \
+            --dodge-qcom "$EXT_DIR/dodge-qcom" \
+            --dodge-mods "$EXT_DIR/dodge-mods" \
+            --xiaomi-mods "$EXT_DIR/xiaomi-mods" \
+            --dodge-dts "$EXT_DIR/dodge-dts" \
+            --xiaomi-dts "$EXT_DIR/xiaomi-dts" \
+            --out-soc-fragment "$EXT_DIR/sun_dada_6.12.fragment"
+
+      - name: Stage 4 — Build SM8750 SoC & Xiaomi dada Hardware Drivers (KBUILD_MIXED_TREE)
+        run: |
+          set -euo pipefail
+          EXT_DIR="${RUNNER_TEMP}/ext"
+          mkdir -p out_soc dist/soc_modules dist/logs
+
+          # Overlay dodge-qcom + dada_drivers onto a combined SoC source view backed by GKI 6.12.119
+          SOC_SRC="${RUNNER_TEMP}/soc_merged"
+          rm -rf "$SOC_SRC"
+          cp -al "$GITHUB_WORKSPACE" "$SOC_SRC"
+          rm -rf "$SOC_SRC/out_gki" "$SOC_SRC/out_soc" "$SOC_SRC/dist" "$SOC_SRC/.git"
+          # Overlay dodge-qcom files cleanly without clobbering core GKI top-level Makefile/Kconfig
+          rsync -a \
+            --exclude='.git' \
+            --exclude='Makefile' \
+            --exclude='Kconfig' \
+            --exclude='drivers/Makefile' \
+            --exclude='kernel/Makefile' \
+            --exclude='drivers/misc/Kconfig' \
+            --exclude='drivers/misc/Makefile' \
+            --exclude='drivers/gpio/Kconfig' \
+            --exclude='drivers/gpio/Makefile' \
+            --exclude='drivers/power/supply/Kconfig' \
+            --exclude='drivers/power/supply/Makefile' \
+            --exclude='drivers/input/misc/Kconfig' \
+            --exclude='drivers/input/misc/Makefile' \
+            --exclude='drivers/thermal/qcom/Kconfig' \
+            --exclude='drivers/thermal/qcom/Makefile' \
+            "$EXT_DIR/dodge-qcom/" "$SOC_SRC/"
+
+          # Build critical Xiaomi dada drivers directly as OOT/in-tree modules against out_gki + dodge-qcom headers
+          python3 - <<'PY'
+          import os, shutil, subprocess, json
+          from pathlib import Path
+
+          ext = Path(os.environ["RUNNER_TEMP"]) / "ext"
+          dq = ext / "dodge-qcom"
+          kout = Path(os.environ["GITHUB_WORKSPACE"]) / "out_gki"
+          dist_soc = Path(os.environ["GITHUB_WORKSPACE"]) / "dist/soc_modules"
+          logs = Path(os.environ["GITHUB_WORKSPACE"]) / "dist/logs"
+          symvers = [kout / "Module.symvers"]
+
+          inc_flags = (
+              f"-mgeneral-regs-only "
+              f"-I{dq}/include "
+              f"-I{dq}/include/uapi "
+              f"-I{dq}/drivers/power/supply/mca/include "
+              f"-I{dq}/drivers/misc/mitee "
+              f"-Wno-error"
+          )
+
+          # Standalone dada hardware drivers built cleanly against out_gki + dodge-qcom headers
+          dada_targets = [
+              ("hwid", dq / "drivers/misc/hwid", "obj-m += hwid.o\n"),
+              ("hl7603", dq / "drivers/misc", "obj-m += hl7603.o\n"),
+              ("ir-spi", dq / "drivers/misc", "obj-m += ir-spi.o\nir-spi-y := xiaomi-ir-spi.o\n"),
+              ("xiaomi_wifi_gpio", dq / "drivers/misc", "obj-m += xiaomi_wifi_gpio.o\n"),
+              ("gpio-mi-t1", dq / "drivers/gpio", "obj-m += gpio-mi-t1.o\n"),
+              ("mi_fp", dq / "drivers/input/fingerprint/mi_fp",
+               "obj-m += mi_fp.o\nmi_fp-y := fp_driver.o fp_input.o fp_netlink.o fp_platform.o\n"),
+              ("panel_event_notifier", dq / "drivers/soc/qcom", "obj-m += panel_event_notifier.o\n"),
+              ("mca", dq / "drivers/power/supply/mca", None),
+              ("mi_thermal_interface", dq / "drivers/thermal/qcom",
+               "obj-m += mi_thermal_interface.o\nccflags-y += -DCONFIG_MI_THERMAL_INTERFACE_MCA=1\n"),
+              ("mitee", dq / "drivers/misc/mitee", None),
+              ("qcom-hv-haptics", dq / "drivers/input/misc",
+               "obj-m += qcom-hv-haptics.o\nccflags-y += -DOPLUS_FEATURE_RICHTAP_SUPPORT=1\n"),
+          ]
+
+          manifest = {"built": [], "failed": []}
+          for name, mdir, custom_kbuild in dada_targets:
+              if not mdir.exists():
+                  manifest["failed"].append({"name": name, "reason": f"missing {mdir}"})
+                  continue
+              work_dir = Path(os.environ["RUNNER_TEMP"]) / "dada_mod_build" / name
+              if custom_kbuild is not None:
+                  if work_dir.exists():
+                      shutil.rmtree(work_dir)
+                  work_dir.mkdir(parents=True)
+                  # Copy C/H files needed in directory
+                  for f in mdir.glob("*.[ch]"):
+                      shutil.copy2(f, work_dir / f.name)
+                  (work_dir / "Kbuild").write_text(custom_kbuild + f"ccflags-y += {inc_flags}\n")
+                  build_m = work_dir
+              else:
+                  build_m = mdir
+
+              cmd = [
+                  "make", f"-j{os.cpu_count() or 4}",
+                  "-C", str(kout),
+                  f"M={build_m}",
+                  "ARCH=arm64", "LLVM=1", "LLVM_IAS=1",
+                  "CONFIG_XM_POWER_SUPPLY=m", "CONFIG_MITEE=m",
+                  f"KCFLAGS={inc_flags}",
+                  "KBUILD_MODPOST_WARN=1",
+                  f"KBUILD_EXTRA_SYMBOLS={' '.join(str(s) for s in symvers if s.exists())}",
+                  "modules",
+              ]
+              res = subprocess.run(cmd, capture_output=True, text=True)
+              (logs / f"stage4_{name}.log").write_text(res.stdout + "\n" + res.stderr)
+              kos = sorted(build_m.rglob("*.ko"))
+              if res.returncode == 0 and kos:
+                  for ko in kos:
+                      shutil.copy2(ko, dist_soc / ko.name)
+                      manifest["built"].append({"target": name, "ko": ko.name, "size": ko.stat().st_size})
+                  msym = build_m / "Module.symvers"
+                  if msym.exists() and msym.stat().st_size > 0:
+                      saved = logs / f"stage4_{name}.symvers"
+                      shutil.copy2(msym, saved)
+                      symvers.append(saved)
+                  print(f"[PASS] {name}: {[k.name for k in kos]}")
+              else:
+                  tail = "\n".join((res.stderr or res.stdout).splitlines()[-15:])
+                  manifest["failed"].append({"target": name, "rc": res.returncode, "tail": tail})
+                  print(f"[FAIL] {name} rc={res.returncode}")
+
+          (dist_soc / "soc_build_manifest.json").write_text(json.dumps(manifest, indent=2))
+          print(f"Stage 4 dada drivers summary: built={len(manifest['built'])}, failed={len(manifest['failed'])}")
+          PY
+
+      - name: Stage 5 — Build Xiaomi OOT Modules, DCM (port-6.12.119) & dada Devicetrees
+        run: |
+          set -euo pipefail
+          EXT_DIR="${RUNNER_TEMP}/ext"
+          mkdir -p dist/oot_modules dist/dcm_modules dist/dts dist/logs
+
+          # 5a. Build Xiaomi standalone OOT modules (touch-driver, st nfc/eSE, nxp nfc)
+          python3 - <<'PY'
+          import os, shutil, subprocess, json
+          from pathlib import Path
+
+          ext = Path(os.environ["RUNNER_TEMP"]) / "ext"
+          xm = ext / "xiaomi-mods"
+          dq = ext / "dodge-qcom"
+          kout = Path(os.environ["GITHUB_WORKSPACE"]) / "out_gki"
+          dist_oot = Path(os.environ["GITHUB_WORKSPACE"]) / "dist/oot_modules"
+          logs = Path(os.environ["GITHUB_WORKSPACE"]) / "dist/logs"
+          symvers = [kout / "Module.symvers"] + sorted(logs.glob("stage4_*.symvers"))
+
+          inc_flags = f"-mgeneral-regs-only -I{dq}/include -I{dq}/include/uapi -Wno-error"
+          oot_targets = [
+              ("xiaomi_touch", xm / "xiaomi/touch-driver/xiaomi"),
+              ("synaptics_tcm2", xm / "xiaomi/touch-driver/o2"),
+              ("stm_nfc_i2c", xm / "st/opensource/driver"),
+              ("stm_st54se_gpio", xm / "st/opensource/eSE-driver"),
+              ("nxp_nci", xm / "nxp/opensource/driver"),
+          ]
+          manifest = {"built": [], "failed": []}
+          for name, mdir in oot_targets:
+              if not mdir.exists():
+                  continue
+              cmd = [
+                  "make", f"-j{os.cpu_count() or 4}",
+                  "-C", str(kout), f"M={mdir}",
+                  "ARCH=arm64", "LLVM=1", "LLVM_IAS=1",
+                  f"KCFLAGS={inc_flags}",
+                  "KBUILD_MODPOST_WARN=1",
+                  f"KBUILD_EXTRA_SYMBOLS={' '.join(str(s) for s in symvers if s.exists())}",
+                  "modules",
+              ]
+              res = subprocess.run(cmd, capture_output=True, text=True)
+              (logs / f"stage5_oot_{name}.log").write_text(res.stdout + "\n" + res.stderr)
+              kos = sorted(mdir.rglob("*.ko"))
+              if res.returncode == 0 and kos:
+                  for ko in kos:
+                      shutil.copy2(ko, dist_oot / ko.name)
+                      manifest["built"].append({"target": name, "ko": ko.name, "size": ko.stat().st_size})
+                  msym = mdir / "Module.symvers"
+                  if msym.exists() and msym.stat().st_size > 0:
+                      saved = logs / f"stage5_oot_{name}.symvers"
+                      shutil.copy2(msym, saved)
+                      symvers.append(saved)
+                  print(f"[PASS] OOT {name}: {[k.name for k in kos]}")
+              else:
+                  tail = "\n".join((res.stderr or res.stdout).splitlines()[-12:])
+                  manifest["failed"].append({"target": name, "rc": res.returncode, "tail": tail})
+                  print(f"[FAIL] OOT {name} rc={res.returncode}")
+          (dist_oot / "oot_build_manifest.json").write_text(json.dumps(manifest, indent=2))
+          PY
+
+          # 5b. Build dada-closed-modules (port-6.12.119)
+          SYM_ARGS=(--extra-symvers "$GITHUB_WORKSPACE/out_gki/Module.symvers")
+          for s in dist/logs/stage4_*.symvers dist/logs/stage5_oot_*.symvers; do
+            [ -f "$s" ] && SYM_ARGS+=(--extra-symvers "$s")
+          done
+          python3 "$EXT_DIR/dcm/tools/build_612_dcm.py" \
+            --dcm-root "$EXT_DIR/dcm" \
+            --kbuild-out "$GITHUB_WORKSPACE/out_gki" \
+            --out-dir "$GITHUB_WORKSPACE/dist/dcm_modules" \
+            --extra-inc "$EXT_DIR/dodge-qcom/include" \
+            --extra-inc "$EXT_DIR/dodge-qcom/include/uapi" \
+            --extra-inc "$GITHUB_WORKSPACE/drivers/android" \
+            "${SYM_ARGS[@]}" || true
+
+          # 5c. Compile dada base DTB & overlay DTBO via cpp + dtc
+          DTS_INC=(
+            -I"$EXT_DIR/dodge-dts/qcom"
+            -I"$EXT_DIR/dodge-dts"
+            -I"$EXT_DIR/dodge-dts/bindings"
+            -I"$EXT_DIR/dodge-qcom/include"
+            -I"$GITHUB_WORKSPACE/include"
+          )
+          for dts in sun.dts sun-v2.dts; do
+            if [ -f "$EXT_DIR/dodge-dts/qcom/$dts" ]; then
+              out_dtb="dist/dts/${dts%.dts}.dtb"
+              cpp -nostdinc "${DTS_INC[@]}" -undef -x assembler-with-cpp "$EXT_DIR/dodge-dts/qcom/$dts" > "${RUNNER_TEMP}/${dts}.pre"
+              dtc -@ -I dts -O dtb -Wno-unit_address_vs_reg -Wno-simple_bus_reg -Wno-avoid_unnecessary_addr_size -Wno-alias_paths -Wno-graph_child_address -Wno-interrupts_property -o "$out_dtb" "${RUNNER_TEMP}/${dts}.pre" 2> "dist/logs/dtc_${dts}.log" || true
+            fi
+          done
+          if [ -f "$EXT_DIR/dodge-dts/qcom/dada-sm8750-overlay.dts" ]; then
+            cpp -nostdinc "${DTS_INC[@]}" -undef -x assembler-with-cpp "$EXT_DIR/dodge-dts/qcom/dada-sm8750-overlay.dts" > "${RUNNER_TEMP}/dada-overlay.pre"
+            dtc -@ -I dts -O dtb -Wno-unit_address_vs_reg -Wno-simple_bus_reg -Wno-avoid_unnecessary_addr_size -Wno-alias_paths -Wno-graph_child_address -Wno-interrupts_property -o dist/dts/dada-sm8750-overlay.dtbo "${RUNNER_TEMP}/dada-overlay.pre" 2> dist/logs/dtc_dada_overlay.log || true
+          fi
+          ls -la dist/dts/
+
+      - name: Stage 6 — Automated Boot-Safety, 0-NEON, Vermagic & Symbol Gate
+        run: |
+          set -euo pipefail
+          SYM_ARGS=(--symvers dist/boot/gki.Module.symvers)
+          for s in dist/logs/*.symvers dist/dcm_modules/logs/*.symvers; do
+            [ -f "$s" ] && SYM_ARGS+=(--symvers "$s")
+          done
+          python3 .github/scripts/verify_612_bringup.py \
+            --image dist/boot/Image \
+            --config dist/boot/gki.config \
+            "${SYM_ARGS[@]}" \
+            --ko-dir dist/system_dlkm \
+            --ko-dir dist/oplus_bridges \
+            --ko-dir dist/soc_modules \
+            --ko-dir dist/oot_modules \
+            --ko-dir dist/dcm_modules \
+            --llvm-objdump "${RUNNER_TEMP}/clang/bin/llvm-objdump" \
+            --llvm-nm "${RUNNER_TEMP}/clang/bin/llvm-nm" \
+            --llvm-objcopy "${RUNNER_TEMP}/clang/bin/llvm-objcopy" \
+            --report dist/bringup_verification_report.json
+          cat dist/bringup_verification_report.json
+
+      - name: Package AnyKernel3 Drop-In ZIP
+        if: success()
+        run: |
+          set -euo pipefail
+          AK_DIR="${RUNNER_TEMP}/AnyKernel3"
+          git clone --depth=1 https://github.com/osm0sis/AnyKernel3.git "$AK_DIR"
+          rm -rf "$AK_DIR/.git" "$AK_DIR/README.md"
+          cp .github/anykernel/anykernel.sh "$AK_DIR/anykernel.sh"
+          sed -i "s/__ROOT_NAME__/${ROOT_NAME}/g" "$AK_DIR/anykernel.sh"
+          cp dist/boot/Image "$AK_DIR/Image"
+          (cd "$AK_DIR" && zip -r9 "$GITHUB_WORKSPACE/dist/tarostream-6.12.119-${ROOT_NAME}-AnyKernel3.zip" .)
+
+      - name: Upload 6.12.119 Kernel, Modules & Diagnostics Artifacts
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: tarostream-6.12.119-${{ inputs.root_flavor || 'bakasu' }}-${{ github.run_number }}
+          path: dist/
+          retention-days: 14

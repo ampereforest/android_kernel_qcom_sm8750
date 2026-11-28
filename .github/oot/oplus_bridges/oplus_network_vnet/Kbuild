@@ -1,0 +1,2 @@
+obj-m += oplus_network_vnet.o
+ccflags-y += -mgeneral-regs-only

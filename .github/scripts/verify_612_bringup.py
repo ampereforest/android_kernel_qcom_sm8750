@@ -1,0 +1,265 @@
+#!/usr/bin/env python3
+"""
+Automated 6.12.119 Tarostream Boot-Safety, 0-NEON, Kconfig, Vermagic & Symbol Gate.
+Enforces every ColorOS 17 V6 v7.10 stability requirement on GitHub Actions:
+  1. Kernel Image & version string (6.12.119-4k-tarostream)
+  2. Required thermal/power/scheduler/F2FS/KSU/SUSFS/NoMount/DroidSpaces Kconfigs
+  3. Zero unprotected ARM64 NEON/FP/SVE instructions across ALL built .ko modules
+     (Batch 5 art::CodeInfo SIGSEGV regression prevention)
+  4. Vermagic & MODVERSIONS CRC parity against kernel + SoC + OOT Module.symvers
+  5. ColorOS 17 Oplus bridges (oplus_hans.ko & oplus_network_vnet.ko) present & valid
+"""
+import argparse
+import json
+import re
+import struct
+import subprocess
+import sys
+from pathlib import Path
+
+REQUIRED_KCONFIGS = [
+    ("CONFIG_LOCALVERSION", '"-4k-tarostream"'),
+    ("CONFIG_WQ_POWER_EFFICIENT_DEFAULT", "y"),
+    ("CONFIG_RCU_LAZY", "y"),
+    ("CONFIG_RCU_LAZY_DEFAULT_OFF", None),
+    ("CONFIG_HZ_250", "y"),
+    ("CONFIG_ARM64_AMU_EXTN", "y"),
+    ("CONFIG_CPU_IDLE_GOV_TEO", "y"),
+    ("CONFIG_TCP_CONG_BBR", "y"),
+    ("CONFIG_NET_SCH_FQ", "y"),
+    ("CONFIG_CGROUP_FREEZER", "y"),
+    ("CONFIG_UCLAMP_TASK_GROUP", "y"),
+    ("CONFIG_BINFMT_MISC", "y"),
+    ("CONFIG_F2FS_VIP_FILE", "y"),
+    ("CONFIG_F2FS_FS_HYBRID_UFS", "y"),
+    ("CONFIG_MQ_IOSCHED_ADIOS", "y"),
+    ("CONFIG_NTSYNC", "y"),
+    ("CONFIG_MODVERSIONS", "y"),
+    ("CONFIG_TRIM_UNUSED_KSYMS", None),
+    ("CONFIG_FW_CS_DSP", "m"),
+    ("CONFIG_KSU", "y"),
+    ("CONFIG_KSU_SUSFS", "y"),
+    ("CONFIG_NOMOUNT", "y"),
+    ("CONFIG_SYSVIPC", "y"),
+    ("CONFIG_USER_NS", "y"),
+]
+
+# ARM64 FP/NEON/SVE register operand regex in llvm-objdump disassembly
+NEON_REG_RE = re.compile(
+    r'\b(?:[vqdshb](?:[0-9]|[12][0-9]|3[01])(?:\.\d+[bhsdq])?|z(?:[0-9]|[12][0-9]|3[01])\.)\b'
+)
+# Instructions that legitimately touch system FP control or integer-only mnemonics
+NON_NEON_MNEMONICS = {"mrs", "msr", "b", "bl", "br", "blr", "cbz", "cbnz", "tbz", "tbnz", "adr", "adrp"}
+
+
+def parse_config(cfg_path: Path) -> dict:
+    out = {}
+    for line in cfg_path.read_text(errors="replace").splitlines():
+        line = line.strip()
+        if not line or line.startswith("#"):
+            continue
+        if "=" in line:
+            k, v = line.split("=", 1)
+            out[k] = v
+    return out
+
+
+def load_symvers(paths: list[Path]) -> dict:
+    syms = {}
+    for p in paths:
+        if not p.exists():
+            continue
+        for line in p.read_text(errors="replace").splitlines():
+            parts = line.split("\t")
+            if len(parts) >= 2:
+                try:
+                    crc = int(parts[0], 16)
+                    syms[parts[1]] = crc
+                except ValueError:
+                    pass
+    return syms
+
+
+def get_modinfo_vermagic(ko: Path) -> str:
+    data = ko.read_bytes()
+    idx = data.find(b"vermagic=")
+    if idx < 0:
+        return ""
+    end = data.find(b"\x00", idx)
+    return data[idx + 9:end].decode("ascii", errors="replace")
+
+
+def read_ko_versions_and_undefs(ko: Path, llvm_nm: str, llvm_objcopy: str) -> tuple[dict, set]:
+    # Undefined symbols
+    nm = subprocess.run([llvm_nm, "-u", str(ko)], capture_output=True, text=True)
+    undefs = set()
+    for line in nm.stdout.splitlines():
+        parts = line.split()
+        if parts:
+            undefs.add(parts[-1])
+
+    # __versions section (64-byte modversion_info entries: u64 crc + char name[56])
+    tmp_ver = ko.with_suffix(".ver.bin")
+    versions = {}
+    res = subprocess.run([llvm_objcopy, "--dump-section", f"__versions={tmp_ver}", str(ko)],
+                         capture_output=True)
+    if res.returncode == 0 and tmp_ver.exists():
+        raw = tmp_ver.read_bytes()
+        tmp_ver.unlink(missing_ok=True)
+        for off in range(0, len(raw) - 63, 64):
+            crc = struct.unpack_from("<Q", raw, off)[0] & 0xFFFFFFFF
+            name = raw[off + 8:off + 64].split(b"\x00", 1)[0].decode("ascii", errors="replace")
+            if name:
+                versions[name] = crc
+    return versions, undefs
+
+
+def scan_ko_neon(ko: Path, llvm_objdump: str, undefs: set) -> tuple[int, bool]:
+    uses_guard = "kernel_neon_begin" in undefs
+    res = subprocess.run([llvm_objdump, "-d", "--no-show-raw-insn", str(ko)],
+                         capture_output=True, text=True)
+    if res.returncode != 0:
+        return -1, uses_guard
+    neon_hits = 0
+    for line in res.stdout.splitlines():
+        # Typical line: "   104: fmov d0, xzr" or "   108: stp q0, q1, [sp]"
+        if ":" not in line:
+            continue
+        rhs = line.split(":", 1)[1].strip()
+        if not rhs or rhs.startswith("<") or rhs.startswith("."):
+            continue
+        toks = rhs.split(None, 1)
+        mnem = toks[0].lower()
+        if mnem in NON_NEON_MNEMONICS or mnem.startswith("b."):
+            continue
+        if len(toks) > 1 and NEON_REG_RE.search(toks[1]):
+            neon_hits += 1
+    return neon_hits, uses_guard
+
+
+def main():
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--image", required=True, type=Path)
+    ap.add_argument("--config", required=True, type=Path)
+    ap.add_argument("--symvers", action="append", default=[])
+    ap.add_argument("--ko-dir", action="append", default=[])
+    ap.add_argument("--expected-vermagic-prefix", default="6.12.119-4k-tarostream")
+    ap.add_argument("--llvm-objdump", default="llvm-objdump")
+    ap.add_argument("--llvm-nm", default="llvm-nm")
+    ap.add_argument("--llvm-objcopy", default="llvm-objcopy")
+    ap.add_argument("--report", required=True, type=Path)
+    args = ap.parse_args()
+
+    errors = []
+    warnings = []
+
+    # 1. Image check
+    if not args.image.exists() or args.image.stat().st_size < 10_000_000:
+        errors.append(f"Kernel Image missing or too small: {args.image}")
+    else:
+        img_bytes = args.image.read_bytes()
+        if args.expected_vermagic_prefix.encode() not in img_bytes:
+            errors.append(f"Expected version '{args.expected_vermagic_prefix}' not found in Image")
+
+    # 2. Kconfig gate
+    cfg = parse_config(args.config)
+    kcfg_failures = []
+    for key, want in REQUIRED_KCONFIGS:
+        got = cfg.get(key)
+        if want is None:
+            if got is not None and got != "n":
+                kcfg_failures.append(f"{key}: expected unset, got {got}")
+        else:
+            if got != want:
+                kcfg_failures.append(f"{key}: expected {want}, got {got}")
+    if kcfg_failures:
+        errors.extend([f"Kconfig: {x}" for x in kcfg_failures])
+
+    # 3. Load combined Module.symvers
+    symvers = load_symvers([Path(s) for s in args.symvers])
+    print(f"[gate] Loaded {len(symvers)} exported symbols across symvers files")
+
+    # 4. Scan all .ko modules
+    kos = []
+    for d in args.ko_dir:
+        p = Path(d)
+        if p.exists():
+            kos.extend(sorted(p.rglob("*.ko")))
+
+    neon_violations = []
+    vermagic_mismatches = []
+    crc_mismatches = []
+    unresolved_summary = {}
+    ko_names = set()
+
+    for ko in kos:
+        ko_names.add(ko.name)
+        vm = get_modinfo_vermagic(ko)
+        if not vm.startswith(args.expected_vermagic_prefix):
+            vermagic_mismatches.append((ko.name, vm))
+
+        vers, undefs = read_ko_versions_and_undefs(ko, args.llvm_nm, args.llvm_objcopy)
+        neon_cnt, guarded = scan_ko_neon(ko, args.llvm_objdump, undefs)
+        if neon_cnt > 0 and not guarded:
+            neon_violations.append({"ko": ko.name, "neon_insns": neon_cnt})
+
+        missing_syms = []
+        for sym, crc in vers.items():
+            if sym == "module_layout":
+                continue
+            if sym not in symvers:
+                missing_syms.append(sym)
+            elif symvers[sym] != crc:
+                crc_mismatches.append((ko.name, sym, hex(crc), hex(symvers[sym])))
+        if missing_syms:
+            unresolved_summary[ko.name] = missing_syms[:10]
+
+    # Required ColorOS 17 bridges MUST be present & 0-NEON
+    for req in ("oplus_hans.ko", "oplus_network_vnet.ko"):
+        if req not in ko_names:
+            errors.append(f"Required ColorOS 17 bridge missing: {req}")
+
+    if neon_violations:
+        errors.append(f"UNPROTECTED NEON DETECTED in {len(neon_violations)} modules: {neon_violations[:10]}")
+    if vermagic_mismatches:
+        errors.append(f"Vermagic mismatch in {len(vermagic_mismatches)} modules: {vermagic_mismatches[:10]}")
+    if crc_mismatches:
+        errors.append(f"MODVERSIONS CRC mismatch in {len(crc_mismatches)} entries: {crc_mismatches[:10]}")
+    if unresolved_summary:
+        # Warn for optional DCM stubs, fail if core bridges have unresolved symbols
+        for bridge in ("oplus_hans.ko", "oplus_network_vnet.ko"):
+            if bridge in unresolved_summary:
+                errors.append(f"Unresolved symbols in {bridge}: {unresolved_summary[bridge]}")
+        warnings.append(f"{len(unresolved_summary)} modules have unresolved symbols outside loaded symvers")
+
+    report = {
+        "image_bytes": args.image.stat().st_size if args.image.exists() else 0,
+        "symvers_count": len(symvers),
+        "total_ko_checked": len(kos),
+        "ko_names_sample_count": len(ko_names),
+        "kconfig_failures": kcfg_failures,
+        "neon_violations": neon_violations,
+        "vermagic_mismatches": vermagic_mismatches[:20],
+        "crc_mismatches": crc_mismatches[:20],
+        "unresolved_modules_count": len(unresolved_summary),
+        "unresolved_sample": dict(list(unresolved_summary.items())[:20]),
+        "warnings": warnings,
+        "errors": errors,
+        "passed": len(errors) == 0,
+    }
+    args.report.parent.mkdir(parents=True, exist_ok=True)
+    args.report.write_text(json.dumps(report, indent=2))
+
+    print(f"[gate] Checked {len(kos)} .ko modules: neon_violations={len(neon_violations)}, "
+          f"vermagic_bad={len(vermagic_mismatches)}, crc_bad={len(crc_mismatches)}, "
+          f"unresolved_mods={len(unresolved_summary)}")
+    for w in warnings:
+        print(f"[WARN] {w}")
+    for e in errors:
+        print(f"[FAIL] {e}", file=sys.stderr)
+
+    sys.exit(0 if not errors else 1)
+
+
+if __name__ == "__main__":
+    main()

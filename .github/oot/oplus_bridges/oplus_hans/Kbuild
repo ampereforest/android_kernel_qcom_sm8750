@@ -1,0 +1,2 @@
+obj-m += oplus_hans.o
+ccflags-y += -mgeneral-regs-only -I$(srctree)/drivers/android -I$(objtree)/drivers/android

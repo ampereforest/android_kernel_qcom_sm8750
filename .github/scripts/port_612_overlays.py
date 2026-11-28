@@ -1,0 +1,458 @@
+#!/usr/bin/env python3
+"""
+Apply Xiaomi 15 (dada) 6.12.119 overlays onto Dodge-CLO SM8750 trees:
+  1. Convert dodge-sm8750-qcom/configs/{sun_perf.bzl,sun_perf_oplus.bzl} +
+     Xiaomi dada hardware Kconfigs into a Kconfig fragment.
+  2. Overlay .github/oot/dada_drivers/ into dodge-sm8750-qcom/ and wire
+     Kconfig/Makefile entries (mca/*, mitee/*, mi_thermal_interface, mi_fp,
+     hwid, hl7603, xiaomi-ir-spi, gpio-mi-t1, xiaomi_wifi_gpio).
+  3. Merge Xiaomi LRA calibration sysfs attributes (lra_calibration,
+     lra_calibration_check, mi_f0_ctrl, mi_vmax_ctrl, mi_f0_check) onto
+     Dodge-CLO's 6.12 RichTap qcom-hv-haptics.c without breaking RichTap.
+  4. Prepare Xiaomi OOT module overlays (mi_disp, touch-driver, cs35l43,
+     st nfc/eSE, nxp nfc) with 6.12 API fixes (no_llseek->noop_llseek,
+     strlcpy->strscpy, platform/i2c/spi .remove->void).
+  5. Prepare Xiaomi dada devicetree overlay onto dodge-sm8750-qcom-devicetree.
+"""
+import argparse
+import ast
+import re
+import shutil
+from pathlib import Path
+
+
+def parse_bzl_dict(bzl_path: Path) -> dict:
+    txt = bzl_path.read_text(errors="replace")
+    tree = ast.parse(txt)
+    out = {}
+    for node in tree.body:
+        if isinstance(node, ast.Assign) and isinstance(node.value, ast.Dict):
+            for k, v in zip(node.value.keys, node.value.values):
+                if isinstance(k, ast.Constant) and isinstance(v, ast.Constant):
+                    out[str(k.value)] = str(v.value)
+    return out
+
+
+def generate_soc_config_fragment(dodge_qcom: Path, out_frag: Path):
+    cfg = {}
+    for name in ("configs/sun_perf.bzl", "configs/sun_perf_oplus.bzl"):
+        p = dodge_qcom / name
+        if p.exists():
+            cfg.update(parse_bzl_dict(p))
+
+    # Xiaomi 15 (dada) SM8750 hardware Kconfig overrides (from ilertnost lineage-24.0-oss)
+    dada_overrides = {
+        "CONFIG_MI_HARDWARE_ID": "m",
+        "CONFIG_XIAOMI_IR_SPI": "m",
+        "CONFIG_HL7603_BOOST": "m",
+        "CONFIG_INPUT_FINGERPRINT": "y",
+        "CONFIG_FINGERPRINT_MI_FP": "m",
+        "CONFIG_GPIO_MI_T1": "m",
+        "CONFIG_XIAOMI_WIFI_GPIO": "m",
+        "CONFIG_MI_THERMAL_INTERFACE": "m",
+        "CONFIG_MI_THERMAL_INTERFACE_MCA": "y",
+        "CONFIG_XM_POWER_SUPPLY": "m",
+        "CONFIG_MITEE": "m",
+        "CONFIG_QTI_BATTERY_CHARGER": "n",
+        "CONFIG_TEE": "n",
+        "CONFIG_QCOM_WATCHDOG_BARK_TIME": "20000",
+        "CONFIG_QCOM_WATCHDOG_PET_TIME": "15000",
+        # Keep RichTap + WALT + thermal + GPU devfreq active
+        "CONFIG_INPUT_QCOM_HV_HAPTICS": "m",
+        "CONFIG_SCHED_WALT": "m",
+    }
+    cfg.update(dada_overrides)
+
+    lines = ["# Auto-generated SM8750 (sun) + Xiaomi 15 (dada) 6.12.119 SoC config fragment"]
+    for k, v in sorted(cfg.items()):
+        if not k.startswith("CONFIG_"):
+            continue
+        if v == "n":
+            lines.append(f"# {k} is not set")
+        elif v in ("y", "m") or v.isdigit():
+            lines.append(f"{k}={v}")
+        else:
+            lines.append(f'{k}="{v}"')
+    out_frag.write_text("\n".join(lines) + "\n")
+    print(f"[overlay] Generated {out_frag} ({len(cfg)} entries)")
+
+
+def overlay_dada_drivers(dada_drivers: Path, dodge_qcom: Path):
+    # Copy all files from dada_drivers into dodge_qcom
+    copied = 0
+    for src in dada_drivers.rglob("*"):
+        if src.is_dir():
+            continue
+        rel = src.relative_to(dada_drivers)
+        dst = dodge_qcom / rel
+        dst.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copy2(src, dst)
+        copied += 1
+    print(f"[overlay] Copied {copied} dada driver files into {dodge_qcom}")
+
+    def append_once(path: Path, marker: str, snippet: str, before_endmenu: bool = False):
+        if not path.exists():
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_text(snippet + "\n")
+            return
+        t = path.read_text()
+        if marker in t:
+            return
+        if before_endmenu and "endmenu" in t:
+            idx = t.rfind("endmenu")
+            t = t[:idx] + "\n" + snippet + "\n\n" + t[idx:]
+        else:
+            t = t.rstrip() + "\n\n" + snippet + "\n"
+        path.write_text(t)
+
+    # 1. drivers/misc/{Kconfig,Makefile}
+    misc_kcfg = """
+source "$(KCONFIG_EXT_PREFIX)drivers/misc/hwid/Kconfig"
+source "$(KCONFIG_EXT_PREFIX)drivers/misc/mitee/Kconfig"
+
+config HL7603_BOOST
+\ttristate "HL7603 bypass boost converter"
+\tdepends on I2C
+\thelp
+\t  Programs the output threshold of the HL7603 buck-boost converter.
+
+config XIAOMI_WIFI_GPIO
+\ttristate "Xiaomi WLAN SAR GPIO"
+\tdepends on GPIOLIB && OF && NET && MI_HARDWARE_ID
+\thelp
+\t  Xiaomi WLAN SAR GPIO control driver.
+
+config XIAOMI_IR_SPI
+\ttristate "Xiaomi SPI IR LED character device"
+\tdepends on SPI
+\thelp
+\t  Xiaomi SPI IR blaster character device driver.
+"""
+    append_once(dodge_qcom / "drivers/misc/Kconfig", "config HL7603_BOOST", misc_kcfg, before_endmenu=True)
+    misc_mk = """
+obj-$(CONFIG_MI_HARDWARE_ID) += hwid/
+obj-$(CONFIG_HL7603_BOOST) += hl7603.o
+obj-$(CONFIG_XIAOMI_IR_SPI) += ir-spi.o
+ir-spi-y := xiaomi-ir-spi.o
+obj-$(CONFIG_XIAOMI_WIFI_GPIO) += xiaomi_wifi_gpio.o
+obj-$(CONFIG_MITEE) += mitee/
+"""
+    append_once(dodge_qcom / "drivers/misc/Makefile", "CONFIG_MI_HARDWARE_ID", misc_mk)
+
+    # 2. drivers/thermal/qcom/{Kconfig,Makefile} + copy mi_thermal_interface.c alongside or keep in drivers/thermal/
+    therm_kcfg = """
+config MI_THERMAL_INTERFACE
+\ttristate "Xiaomi thermal daemon interface"
+\tdepends on CPU_FREQ && DRM && POWER_SUPPLY && QCOM_PANEL_EVENT_NOTIFIER
+\thelp
+\t  Xiaomi thermal_message and power_save sysfs interface for mi_thermald.
+
+config MI_THERMAL_INTERFACE_MCA
+\tbool "Forward thermal scene to MCA charging stack"
+\tdepends on MI_THERMAL_INTERFACE
+\tdepends on XM_POWER_SUPPLY=y || (XM_POWER_SUPPLY=m && MI_THERMAL_INTERFACE=m)
+\thelp
+\t  Pass sconfig and board temperature to Xiaomi MCA charging stack.
+"""
+    append_once(dodge_qcom / "drivers/thermal/qcom/Kconfig", "config MI_THERMAL_INTERFACE", therm_kcfg, before_endmenu=True)
+    # Place mi_thermal_interface.c inside drivers/thermal/qcom/ too so drivers/Makefile's thermal/qcom/ picks it up cleanly
+    mi_therm_src = dodge_qcom / "drivers/thermal/mi_thermal_interface.c"
+    mi_therm_dst = dodge_qcom / "drivers/thermal/qcom/mi_thermal_interface.c"
+    if mi_therm_src.exists():
+        shutil.copy2(mi_therm_src, mi_therm_dst)
+    append_once(dodge_qcom / "drivers/thermal/qcom/Makefile", "CONFIG_MI_THERMAL_INTERFACE", "obj-$(CONFIG_MI_THERMAL_INTERFACE) += mi_thermal_interface.o")
+
+    # 3. drivers/gpio/{Kconfig,Makefile}
+    gpio_kcfg = """
+config GPIO_MI_T1
+\ttristate "Xiaomi T1 RF control GPIOs"
+\tdepends on OF && PROC_FS
+\thelp
+\t  Xiaomi T1 RF control GPIO driver.
+"""
+    append_once(dodge_qcom / "drivers/gpio/Kconfig", "config GPIO_MI_T1", gpio_kcfg, before_endmenu=True)
+    append_once(dodge_qcom / "Kconfig.msm", "drivers/gpio/Kconfig", 'source "$(KCONFIG_EXT_PREFIX)drivers/gpio/Kconfig"', before_endmenu=True)
+    append_once(dodge_qcom / "drivers/gpio/Makefile", "CONFIG_GPIO_MI_T1", "obj-$(CONFIG_GPIO_MI_T1) += gpio-mi-t1.o")
+
+    # 4. drivers/input/fingerprint/mi_fp
+    fp_kcfg = """
+config INPUT_FINGERPRINT
+\tbool "Fingerprint input drivers"
+\tdefault y
+
+source "$(KCONFIG_EXT_PREFIX)drivers/input/fingerprint/mi_fp/Kconfig"
+"""
+    append_once(dodge_qcom / "drivers/input/misc/Kconfig", "config INPUT_FINGERPRINT", fp_kcfg, before_endmenu=True)
+    append_once(dodge_qcom / "drivers/input/fingerprint/Makefile", "CONFIG_FINGERPRINT_MI_FP", "obj-$(CONFIG_FINGERPRINT_MI_FP) += mi_fp/")
+    append_once(dodge_qcom / "drivers/Makefile", "input/fingerprint/", "obj-y += input/fingerprint/")
+
+    # 5. drivers/power/supply/mca
+    mca_kcfg = 'source "$(KCONFIG_EXT_PREFIX)drivers/power/supply/mca/Kconfig"'
+    append_once(dodge_qcom / "drivers/power/supply/Kconfig", "drivers/power/supply/mca/Kconfig", mca_kcfg, before_endmenu=True)
+    append_once(dodge_qcom / "drivers/power/supply/Makefile", "CONFIG_XM_POWER_SUPPLY", "obj-$(CONFIG_XM_POWER_SUPPLY) += mca/")
+
+    # Fix any relative source paths in mca/Kconfig to use $(KCONFIG_EXT_PREFIX) if needed
+    mca_k = dodge_qcom / "drivers/power/supply/mca/Kconfig"
+    if mca_k.exists():
+        mt = mca_k.read_text()
+        mt = re.sub(r'source\s+"drivers/', 'source "$(KCONFIG_EXT_PREFIX)drivers/', mt)
+        mca_k.write_text(mt)
+
+    # Ensure -mgeneral-regs-only across all added subdirs
+    for mk in (dodge_qcom / "drivers/power/supply/mca/Kbuild",
+               dodge_qcom / "drivers/misc/mitee/Makefile",
+               dodge_qcom / "drivers/input/fingerprint/mi_fp/Makefile"):
+        if mk.exists():
+            t = mk.read_text()
+            if "-mgeneral-regs-only" not in t:
+                mk.write_text("ccflags-y += -mgeneral-regs-only\n" + t)
+    print("[overlay] Wired dada Kconfig & Makefile hooks into dodge-sm8750-qcom")
+
+
+def merge_xiaomi_haptics_attrs(dodge_qcom: Path):
+    hap = dodge_qcom / "drivers/input/misc/qcom-hv-haptics.c"
+    if not hap.exists():
+        print("[overlay] WARN: qcom-hv-haptics.c not found in dodge_qcom")
+        return
+    t = hap.read_text(errors="replace")
+    if "mi_f0_ctrl_show" in t:
+        print("[overlay] qcom-hv-haptics.c already carries Xiaomi LRA attrs")
+        return
+
+    # 1. Add lra_calibrated field into struct haptics_hw_config
+    cfg_anc = "\tbool\t\t\tmeasure_lra_impedance;"
+    if cfg_anc in t:
+        t = t.replace(cfg_anc, cfg_anc + "\n\tbool\t\t\tlra_calibrated;", 1)
+
+    # 2. Inject Xiaomi LRA sysfs attrs right before hap_class_attrs[]
+    mi_attrs_code = r"""
+/* Xiaomi 15 (dada) LRA calibration & frequency/vmax sysfs attributes
+ * Preserved alongside Dodge-CLO RichTap support for ColorOS 17 vibrator HALs. */
+static ssize_t lra_calibration_check_show(const struct class *c,
+		const struct class_attribute *attr, char *buf)
+{
+	struct haptics_chip *chip = container_of(c,
+			struct haptics_chip, hap_class);
+
+	return scnprintf(buf, PAGE_SIZE, "%d\n", chip->config.lra_calibrated ? 1 : 0);
+}
+static CLASS_ATTR_RO(lra_calibration_check);
+
+static ssize_t mi_f0_ctrl_store(const struct class *c,
+		const struct class_attribute *attr, const char *buf, size_t count)
+{
+	struct haptics_chip *chip = container_of(c,
+			struct haptics_chip, hap_class);
+	u32 val;
+
+	if (kstrtou32(buf, 0, &val) || !val)
+		return -EINVAL;
+
+	chip->config.cl_t_lra_us = USEC_PER_SEC * 10 / val;
+	chip->config.t_lra_us = chip->config.cl_t_lra_us;
+	chip->config.lra_calibrated = true;
+	return count;
+}
+
+static ssize_t mi_f0_ctrl_show(const struct class *c,
+		const struct class_attribute *attr, char *buf)
+{
+	struct haptics_chip *chip = container_of(c,
+			struct haptics_chip, hap_class);
+	u32 t_us = chip->config.cl_t_lra_us ? chip->config.cl_t_lra_us : chip->config.t_lra_us;
+
+	if (!t_us)
+		return scnprintf(buf, PAGE_SIZE, "0\n");
+	return scnprintf(buf, PAGE_SIZE, "%u\n", (u32)(USEC_PER_SEC * 10 / t_us));
+}
+static CLASS_ATTR_RW(mi_f0_ctrl);
+
+static ssize_t mi_vmax_ctrl_store(const struct class *c,
+		const struct class_attribute *attr, const char *buf, size_t count)
+{
+	struct haptics_chip *chip = container_of(c,
+			struct haptics_chip, hap_class);
+	u32 val;
+
+	if (kstrtou32(buf, 0, &val))
+		return -EINVAL;
+	if (val > chip->config.drv_wf_slew_rate_max_mv && chip->config.vmax_mv)
+		val = min(val, chip->config.vmax_mv);
+	chip->config.vmax_mv = val;
+	return count;
+}
+
+static ssize_t mi_vmax_ctrl_show(const struct class *c,
+		const struct class_attribute *attr, char *buf)
+{
+	struct haptics_chip *chip = container_of(c,
+			struct haptics_chip, hap_class);
+
+	return scnprintf(buf, PAGE_SIZE, "%u\n", chip->config.vmax_mv);
+}
+static CLASS_ATTR_RW(mi_vmax_ctrl);
+
+static ssize_t mi_f0_check_show(const struct class *c,
+		const struct class_attribute *attr, char *buf)
+{
+	struct haptics_chip *chip = container_of(c,
+			struct haptics_chip, hap_class);
+	u32 t_us = chip->config.cl_t_lra_us ? chip->config.cl_t_lra_us : chip->config.t_lra_us;
+
+	return scnprintf(buf, PAGE_SIZE, "%u\n", t_us ? (u32)(USEC_PER_SEC * 10 / t_us) : 0);
+}
+static CLASS_ATTR_RO(mi_f0_check);
+"""
+    # Avoid referencing nonexistent drv_wf_slew_rate_max_mv
+    mi_attrs_code = mi_attrs_code.replace(
+        "if (val > chip->config.drv_wf_slew_rate_max_mv && chip->config.vmax_mv)\n\t\tval = min(val, chip->config.vmax_mv);",
+        "val = min_t(u32, val, 10000);"
+    )
+
+    arr_anc = "static struct attribute *hap_class_attrs[] = {"
+    if arr_anc in t:
+        t = t.replace(arr_anc, mi_attrs_code + "\n" + arr_anc, 1)
+        idx = t.index(arr_anc)
+        null_idx = t.index("\tNULL,", idx)
+        add_entries = (
+            "\t&class_attr_lra_calibration_check.attr,\n"
+            "\t&class_attr_mi_f0_ctrl.attr,\n"
+            "\t&class_attr_mi_vmax_ctrl.attr,\n"
+            "\t&class_attr_mi_f0_check.attr,\n"
+        )
+        t = t[:null_idx] + add_entries + t[null_idx:]
+        hap.write_text(t)
+        print("[overlay] Merged Xiaomi LRA attrs onto Dodge RichTap qcom-hv-haptics.c")
+    else:
+        print("[overlay] WARN: hap_class_attrs[] anchor not found in qcom-hv-haptics.c")
+
+
+def fix_612_apis_in_tree(root: Path):
+    """Apply safe 6.6 -> 6.12 API conversions (strlcpy, no_llseek, class_create, .remove->void)."""
+    counts = {"strlcpy": 0, "no_llseek": 0, "class_create": 0, "remove_void": 0}
+    for p in sorted(root.rglob("*")):
+        if not p.is_file() or p.suffix not in (".c", ".h"):
+            continue
+        txt = p.read_text(errors="replace")
+        orig = txt
+        txt, n = re.subn(r'\bstrlcpy\b', 'strscpy', txt); counts["strlcpy"] += n
+        txt, n = re.subn(r'\bno_llseek\b', 'noop_llseek', txt); counts["no_llseek"] += n
+        txt, n = re.subn(r'class_create\s*\(\s*THIS_MODULE\s*,\s*', 'class_create(', txt); counts["class_create"] += n
+
+        targets = set()
+        for m in re.finditer(r'struct\s+(platform_driver|i2c_driver|spi_driver)\s+\w+\s*=\s*\{(.*?)\n\};', txt, re.S):
+            rm = re.search(r'\.remove\s*=\s*(?:__exit_p\s*\(\s*)?([A-Za-z_]\w*)', m.group(2))
+            if rm:
+                targets.add(rm.group(1))
+        for fn in sorted(targets):
+            pat = re.compile(r'(?m)^((?:static\s+)?(?:__exit\s+)?)int(\s+' + re.escape(fn) + r'\s*\([^;{]*\)\s*\{)')
+            m = pat.search(txt)
+            if not m:
+                continue
+            start_brace = m.end() - 1
+            depth = 0; pos = start_brace
+            in_str = in_chr = in_lc = in_bc = False
+            while pos < len(txt):
+                c = txt[pos]; nc = txt[pos+1] if pos+1 < len(txt) else ''
+                if in_lc:
+                    if c == '\n': in_lc = False
+                elif in_bc:
+                    if c == '*' and nc == '/': in_bc = False; pos += 1
+                elif in_str:
+                    if c == '\\': pos += 1
+                    elif c == '"': in_str = False
+                elif in_chr:
+                    if c == '\\': pos += 1
+                    elif c == "'": in_chr = False
+                else:
+                    if c == '/' and nc == '/': in_lc = True; pos += 1
+                    elif c == '/' and nc == '*': in_bc = True; pos += 1
+                    elif c == '"': in_str = True
+                    elif c == "'": in_chr = True
+                    elif c == '{': depth += 1
+                    elif c == '}':
+                        depth -= 1
+                        if depth == 0: break
+                pos += 1
+            body = txt[start_brace:pos+1]
+            new_body = re.sub(r'\breturn\s+[^;]+;', 'return;', body)
+            new_hdr = m.group(1) + 'void' + m.group(2)[:-1]
+            txt = txt[:m.start()] + new_hdr + new_body + txt[pos+1:]
+            fpat = re.compile(r'(?m)^((?:static\s+)?(?:__exit\s+)?)int(\s+' + re.escape(fn) + r'\s*\([^;{]*\)\s*;)')
+            txt = fpat.sub(r'\1void\2', txt)
+            counts["remove_void"] += 1
+
+        if txt != orig:
+            p.write_text(txt)
+    print(f"[overlay] 6.12 API fixes in {root.name}: {counts}")
+
+
+def overlay_xiaomi_oot(xiaomi_mods: Path, dodge_mods: Path):
+    # 1. Copy Xiaomi mi_disp into dodge display-drivers/msm/mi_disp & patch 6.12 APIs
+    mi_disp_src = xiaomi_mods / "qcom/opensource/display-drivers/msm/mi_disp"
+    mi_disp_dst = dodge_mods / "qcom/opensource/display-drivers/msm/mi_disp"
+    if mi_disp_src.exists():
+        if mi_disp_dst.exists():
+            shutil.rmtree(mi_disp_dst)
+        shutil.copytree(mi_disp_src, mi_disp_dst)
+        fix_612_apis_in_tree(mi_disp_dst)
+
+    # 2. Copy Xiaomi cs35l43 codec into dodge audio-kernel
+    cs_src = xiaomi_mods / "qcom/opensource/audio-kernel/asoc/codecs/cs35l43"
+    cs_dst = dodge_mods / "qcom/opensource/audio-kernel/asoc/codecs/cs35l43"
+    if cs_src.exists():
+        if cs_dst.exists():
+            shutil.rmtree(cs_dst)
+        shutil.copytree(cs_src, cs_dst)
+        h_src = xiaomi_mods / "qcom/opensource/audio-kernel/include/asoc/cs35l43.h"
+        h_dst = dodge_mods / "qcom/opensource/audio-kernel/include/asoc/cs35l43.h"
+        if h_src.exists():
+            h_dst.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copy2(h_src, h_dst)
+        fix_612_apis_in_tree(cs_dst)
+
+    # 3. Fix 6.12 APIs in Xiaomi standalone OOT modules (touch-driver, st, nxp)
+    for sub in ("xiaomi/touch-driver", "st/opensource", "nxp/opensource"):
+        p = xiaomi_mods / sub
+        if p.exists():
+            fix_612_apis_in_tree(p)
+
+
+def overlay_dada_dts(xiaomi_dts: Path, dodge_dts: Path):
+    q_src = xiaomi_dts / "qcom"
+    q_dst = dodge_dts / "qcom"
+    copied = 0
+    for src in q_src.rglob("*"):
+        if src.is_dir():
+            continue
+        rel = src.relative_to(q_src)
+        name = src.name
+        # Copy all dada-* and sm8750-xiaomi-* and o3_42_0d_0a panel DTS/DTSIs
+        if any(tok in str(rel) for tok in ("dada", "xiaomi", "o3-42-0d-0a", "o3_42_0d_0a")):
+            dst = q_dst / rel
+            dst.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copy2(src, dst)
+            copied += 1
+    print(f"[overlay] Copied {copied} Xiaomi dada DTS/DTSI files into {q_dst}")
+
+
+def main():
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--dada-drivers", type=Path, required=True)
+    ap.add_argument("--dodge-qcom", type=Path, required=True)
+    ap.add_argument("--dodge-mods", type=Path, required=True)
+    ap.add_argument("--xiaomi-mods", type=Path, required=True)
+    ap.add_argument("--dodge-dts", type=Path, required=True)
+    ap.add_argument("--xiaomi-dts", type=Path, required=True)
+    ap.add_argument("--out-soc-fragment", type=Path, required=True)
+    args = ap.parse_args()
+
+    generate_soc_config_fragment(args.dodge_qcom, args.out_soc_fragment)
+    overlay_dada_drivers(args.dada_drivers, args.dodge_qcom)
+    merge_xiaomi_haptics_attrs(args.dodge_qcom)
+    overlay_xiaomi_oot(args.xiaomi_mods, args.dodge_mods)
+    overlay_dada_dts(args.xiaomi_dts, args.dodge_dts)
+
+
+if __name__ == "__main__":
+    main()
