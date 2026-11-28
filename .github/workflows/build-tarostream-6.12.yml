@@ -131,12 +131,32 @@ jobs:
           echo "KSU_COMMIT=${KSU_COMMIT}" >> "$GITHUB_ENV"
           echo "Integrated ${ROOT_FLAVOR} @ ${KSU_COMMIT:0:12} (KSU_VERSION=${KSU_VERSION})"
 
+      - name: Restore cached Stage 1 GKI out_gki
+        id: cache-gki
+        uses: actions/cache/restore@v4
+        with:
+          path: |
+            out_gki_cache
+            dist/boot
+            dist/system_dlkm
+          key: gki-6.12.119-${{ inputs.root_flavor || 'bakasu' }}-${{ inputs.lto_mode || 'thin' }}-${{ hashFiles('Makefile', 'arch/arm64/Makefile', 'arch/arm64/configs/tarostream_dada_6.12.fragment', 'block/adios.c', 'drivers/firmware/cirrus/cs_dsp.c', 'drivers/gpu/drm/drm_atomic_helper.c', 'drivers/misc/ntsync.c', 'fs/erofs/decompressor.c', 'fs/f2fs/vip.c', 'fs/f2fs/hybrid.c', 'fs/f2fs/sysfs.c', 'fs/nomount/nomount.c', 'fs/smb/client/cifsfs.c', 'fs/susfs.c', 'include/linux/compiler_types.h') }}
+
       - name: Stage 1 — Compile GKI 6.12.119-4k-tarostream Image & system_dlkm
         env:
           ROOT_FLAVOR: ${{ inputs.root_flavor || 'bakasu' }}
           LTO_MODE: ${{ inputs.lto_mode || 'thin' }}
+          GKI_CACHE_HIT: ${{ steps.cache-gki.outputs.cache-hit }}
         run: |
           set -euo pipefail
+          if [ "$GKI_CACHE_HIT" = "true" ] && [ -f out_gki_cache/Module.symvers ] && [ -f dist/boot/Image ]; then
+            echo "=== Stage 1 CACHE HIT — restoring out_gki from out_gki_cache ==="
+            rm -rf out_gki
+            mv out_gki_cache out_gki
+            mkdir -p dist/logs
+            echo "Restored Image=$(stat -c%s dist/boot/Image) B, system_dlkm=$(ls dist/system_dlkm/*.ko 2>/dev/null | wc -l) .ko"
+            exit 0
+          fi
+
           MAKE_ARGS=(
             O=out_gki
             ARCH=arm64
@@ -186,12 +206,30 @@ jobs:
           cp out_gki/arch/arm64/boot/Image dist/boot/Image
           cp out_gki/.config dist/boot/gki.config
           cp out_gki/Module.symvers dist/boot/gki.Module.symvers
-          # Ensure vmlinux.symvers exists for KBUILD_MIXED_TREE
           if [ ! -f out_gki/vmlinux.symvers ]; then
             cp out_gki/Module.symvers out_gki/vmlinux.symvers
           fi
           find out_gki -name '*.ko' -exec cp {} dist/system_dlkm/ \;
           echo "Stage 1 complete: Image=$(stat -c%s dist/boot/Image) B, system_dlkm=$(ls dist/system_dlkm/*.ko 2>/dev/null | wc -l) .ko"
+
+          # Prepare slim out_gki_cache for fast Stage 2-6 iterations (headers, scripts, symvers, certs, config)
+          rm -rf out_gki_cache
+          mkdir -p out_gki_cache/arch/arm64/boot
+          cp -a out_gki/.config out_gki/Makefile out_gki/Module.symvers out_gki/vmlinux.symvers out_gki/System.map out_gki_cache/
+          cp -a out_gki/include out_gki/scripts out_gki/certs out_gki_cache/ 2>/dev/null || true
+          cp -a out_gki/arch/arm64/include out_gki_cache/arch/arm64/
+          cp -a out_gki/arch/arm64/boot/Image out_gki_cache/arch/arm64/boot/
+          [ -d out_gki/tools ] && cp -a out_gki/tools out_gki_cache/ || true
+
+      - name: Save Stage 1 GKI cache immediately
+        if: steps.cache-gki.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: |
+            out_gki_cache
+            dist/boot
+            dist/system_dlkm
+          key: gki-6.12.119-${{ inputs.root_flavor || 'bakasu' }}-${{ inputs.lto_mode || 'thin' }}-${{ hashFiles('Makefile', 'arch/arm64/Makefile', 'arch/arm64/configs/tarostream_dada_6.12.fragment', 'block/adios.c', 'drivers/firmware/cirrus/cs_dsp.c', 'drivers/gpu/drm/drm_atomic_helper.c', 'drivers/misc/ntsync.c', 'fs/erofs/decompressor.c', 'fs/f2fs/vip.c', 'fs/f2fs/hybrid.c', 'fs/f2fs/sysfs.c', 'fs/nomount/nomount.c', 'fs/smb/client/cifsfs.c', 'fs/susfs.c', 'include/linux/compiler_types.h') }}
 
       - name: Stage 2 — Build 0-NEON ColorOS 17 Oplus Bridges (oplus_hans & oplus_network_vnet)
         run: |
