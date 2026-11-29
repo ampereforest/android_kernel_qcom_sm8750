@@ -137,38 +137,40 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--zip", required=True, type=Path)
     ap.add_argument("--variants-dir", required=True, type=Path)
+    ap.add_argument("--orig-dir", required=True, type=Path, help="Read-only v8.0 lpunpack+boot images directory")
     ap.add_argument("--manifest", required=True, type=Path)
     ap.add_argument("--sim-dir", required=True, type=Path)
     ap.add_argument("--out-report", required=True, type=Path)
     args = ap.parse_args()
 
     manifest = json.loads(args.manifest.read_text())
+    orig_dir = args.orig_dir.resolve()
     sim_dir = args.sim_dir.resolve()
     if sim_dir.exists():
         shutil.rmtree(sim_dir)
     dev_dir = sim_dir / "dev"
     dev_dir.mkdir(parents=True)
 
-    # Verify static AArch64 keycheck ELF inside interactive v3 ZIP
+    # Verify static AArch64 keycheck ELF inside interactive v4 ZIP
     with zipfile.ZipFile(args.zip, "r") as zf:
-        assert "payload/bin/keycheck" in zf.namelist(), "payload/bin/keycheck missing in interactive v3 ZIP!"
+        assert "payload/bin/keycheck" in zf.namelist(), "payload/bin/keycheck missing in interactive v4 ZIP!"
         kc_hdr = zf.read("payload/bin/keycheck")[:20]
         assert kc_hdr[:4] == b"\x7fELF" and kc_hdr[4] == 2 and kc_hdr[18] == 0xB7, "payload/bin/keycheck is not AArch64 ELF64!"
 
-    # Seed simulated device with exact read-only v7.10 baseline partitions
-    print("[SIM] Seeding simulated Xiaomi 15 (dada) v7.10 baseline partitions...", flush=True)
-    shutil.copyfile(ROM_IMAGES / "boot.img", dev_dir / "boot.img")
-    shutil.copyfile(ROM_IMAGES / "vendor_boot_uvoc.img", dev_dir / "vendor_boot.img")
+    # Seed simulated device with exact read-only v8.0 baseline partitions (from lpunpack)
+    print("[SIM] Seeding simulated Xiaomi 15 (dada) v8.0 baseline partitions...", flush=True)
+    shutil.copyfile(orig_dir / "boot.img", dev_dir / "boot.img")
+    shutil.copyfile(orig_dir / "vendor_boot_uvoc.img", dev_dir / "vendor_boot.img")
     for part in ("system_dlkm", "vendor_dlkm", "vendor", "odm"):
-        p4.extract_super_partition(part, dev_dir / f"{part}.img")
+        shutil.copyfile(orig_dir / f"{part}_a.img", dev_dir / f"{part}.img")
 
     m_boot_b = manifest["root_variants"]["bakasu"]["boot"]["sha256"]
     m_boot_k = manifest["root_variants"]["kernelsu"]["boot"]["sha256"]
     m_vb_612_s = manifest["vendor_boot_612"]["vendor_boot_stock"]["sha256"]
     m_vb_612_u = manifest["vendor_boot_612"]["vendor_boot_uvoc"]["sha256"]
-    m_v710_boot = manifest["v710_restore_boot"]["boot"]["sha256"]
-    m_v710_vb_s = manifest["v710_restore_boot"]["vendor_boot_stock"]["sha256"]
-    m_v710_vb_u = manifest["v710_restore_boot"]["vendor_boot_uvoc"]["sha256"]
+    m_v80_boot = manifest["v80_restore_boot"]["boot"]["sha256"]
+    m_v80_vb_s = manifest["v80_restore_boot"]["vendor_boot_stock"]["sha256"]
+    m_v80_vb_u = manifest["v80_restore_boot"]["vendor_boot_uvoc"]["sha256"]
 
     p_sys = manifest["partitions"]["system_dlkm"]
     p_vdl = manifest["partitions"]["vendor_dlkm"]
@@ -179,23 +181,23 @@ def main():
     exp_612_bu = {**exp_612_bs, "vendor_boot": m_vb_612_u}
     exp_612_ks = {**exp_612_bs, "boot": m_boot_k}
     exp_612_ku = {**exp_612_ks, "vendor_boot": m_vb_612_u}
-    exp_v710_u = {"boot": m_v710_boot, "vendor_boot": m_v710_vb_u, "system_dlkm": p_sys["sha256_v710"], "vendor_dlkm": p_vdl["sha256_v710"], "vendor": p_ven["full_sha256_v710"], "odm": p_odm["full_sha256_v710"]}
-    exp_v710_s = {**exp_v710_u, "vendor_boot": m_v710_vb_s}
+    exp_v80_u = {"boot": m_v80_boot, "vendor_boot": m_v80_vb_u, "system_dlkm": p_sys["sha256_v80"], "vendor_dlkm": p_vdl["sha256_v80"], "vendor": p_ven["full_sha256_v80"], "odm": p_odm["full_sha256_v80"]}
+    exp_v80_s = {**exp_v80_u, "vendor_boot": m_v80_vb_s}
 
     scenarios = [
-        # Part A: Interactive v3 all-in-one ZIP (exercising REAL keycheck exit codes 42/43/1 + --probe!)
-        ("v3_interactive_bakasu_stock", args.zip, None, [42, 42, 42], exp_612_bs, True),
-        ("v3_interactive_bakasu_uvoc", args.zip, None, [42, 42, 1], exp_612_bu, False),
-        ("v3_interactive_kernelsu_stock", args.zip, None, [42, 43, 42], exp_612_ks, False),
-        ("v3_interactive_kernelsu_uvoc", args.zip, None, [42, 43, 43], exp_612_ku, True),
-        ("v3_interactive_restore_v710_uvoc", args.zip, None, [43, 43], exp_v710_u, True),
-        ("v3_interactive_restore_v710_stock", args.zip, None, [43, 42], exp_v710_s, False),
+        # Part A: Interactive v4 all-in-one ZIP (exercising REAL keycheck exit codes 42/43/1 + --probe!)
+        ("v4_interactive_bakasu_stock", args.zip, None, [42, 42, 42], exp_612_bs, True),
+        ("v4_interactive_bakasu_uvoc", args.zip, None, [42, 42, 1], exp_612_bu, False),
+        ("v4_interactive_kernelsu_stock", args.zip, None, [42, 43, 42], exp_612_ks, False),
+        ("v4_interactive_kernelsu_uvoc", args.zip, None, [42, 43, 43], exp_612_ku, True),
+        ("v4_interactive_restore_v80_uvoc", args.zip, None, [43, 43], exp_v80_u, True),
+        ("v4_interactive_restore_v80_stock", args.zip, None, [43, 42], exp_v80_s, False),
         # Part B: 5 Standalone Zero-Prompt Instant-Flash Variant ZIPs (NO key_seq, NO keycheck!)
-        ("standalone_bakasu_stock", args.variants_dir / "Kernel-6.12.119-tarostream-BakaSU-StockGPU.zip", None, None, exp_612_bs, False),
-        ("standalone_bakasu_uvoc", args.variants_dir / "Kernel-6.12.119-tarostream-BakaSU-UVOC_GPU.zip", None, None, exp_612_bu, False),
-        ("standalone_kernelsu_stock", args.variants_dir / "Kernel-6.12.119-tarostream-KernelSU-StockGPU.zip", None, None, exp_612_ks, False),
-        ("standalone_kernelsu_uvoc", args.variants_dir / "Kernel-6.12.119-tarostream-KernelSU-UVOC_GPU.zip", None, None, exp_612_ku, True),
-        ("standalone_restore_v710_orig", args.variants_dir / "Restore-Kernel-6.6.163-v7.10-Original.zip", None, None, exp_v710_u, True),
+        ("standalone_bakasu_stock_v80", args.variants_dir / "Kernel-6.12.119-tarostream-BakaSU-StockGPU-v8.0.zip", None, None, exp_612_bs, False),
+        ("standalone_bakasu_uvoc_v80", args.variants_dir / "Kernel-6.12.119-tarostream-BakaSU-UVOC_GPU-v8.0.zip", None, None, exp_612_bu, False),
+        ("standalone_kernelsu_stock_v80", args.variants_dir / "Kernel-6.12.119-tarostream-KernelSU-StockGPU-v8.0.zip", None, None, exp_612_ks, False),
+        ("standalone_kernelsu_uvoc_v80", args.variants_dir / "Kernel-6.12.119-tarostream-KernelSU-UVOC_GPU-v8.0.zip", None, None, exp_612_ku, True),
+        ("standalone_restore_v80_orig", args.variants_dir / "Restore-Kernel-6.6.163-v8.0-Original.zip", None, None, exp_v80_u, True),
     ]
 
     results = []
@@ -227,6 +229,7 @@ def main():
         print(f"[SIM PASS] {name}: progress={progress[0]}->{progress[-1]} ({len(progress)} steps), ALL 6 partitions BIT-EXACT (fsck={fsck_ok})!", flush=True)
 
     report = {
+        "rom_baseline": "ColorOS 17 V6 Port MOD v8.0 (PLZ110_11.C.17_1180_202611291330)",
         "interactive_zip": str(args.zip),
         "keycheck_elf64_aarch64_verified": True,
         "high_fd_tested": 23,
@@ -237,7 +240,7 @@ def main():
     }
     args.out_report.write_text(json.dumps(report, indent=2))
     shutil.rmtree(sim_dir)
-    print(f"\n[ALL {len(results)}/{len(scenarios)} TWRP V3 + STANDALONE SIMULATIONS BIT-EXACT PASSED] -> {args.out_report}", flush=True)
+    print(f"\n[ALL {len(results)}/{len(scenarios)} TWRP V4 (v8.0) + STANDALONE SIMULATIONS BIT-EXACT PASSED] -> {args.out_report}", flush=True)
 
 
 if __name__ == "__main__":

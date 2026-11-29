@@ -1,6 +1,6 @@
 #!/sbin/sh
-# Tarostream Linux Kernel 6.12.119 Recovery Installer & 6.6.163 (v7.10) Restorer (v3)
-# Target: Xiaomi 15 (dada / SM8750) ColorOS 17 V6 Port MOD v7.10
+# Tarostream Linux Kernel 6.12.119 Recovery Installer & 6.6.163 (v8.0) Restorer (v4)
+# Target: Xiaomi 15 (dada / SM8750) ColorOS 17 V6 Port MOD v8.0 (PLZ110_11.C.17_1180_202611291330)
 #
 # Supports BOTH:
 #   1. Interactive All-In-One Mode (universal static AArch64 `keycheck` via EVIOCGBIT + poll())
@@ -9,9 +9,10 @@
 # Safety guarantees:
 #   - Zero AOSP updater / dynamic_partitions_op_list deadlocks.
 #   - Zero super partition resizes (system_dlkm <= 14.59 MiB, vendor_dlkm <= 84.38 MiB,
-#     surgical 3-slice EROFS updates on vendor 52 KiB & odm 40 KiB).
+#     surgical 3-slice EROFS updates on v8.0 vendor 52 KiB & odm 40 KiB).
+#   - Preserves 100% of v8.0 additions (xmvibproxy v2, 30 dada RTP waveforms, camera plugins/configs).
 #   - High-FD safe ($OUTFD written strictly via >> /proc/self/fd/$OUTFD).
-#   - Immediate set_progress 0.02 handshake + clean trap cleanup closing all child FDs.
+#   - Immediate set_progress 0.02 handshake + clean trap cleanup killing CHILD_PID.
 
 set -u
 
@@ -289,28 +290,28 @@ apply_surgical_slices() {
   LABEL="$1"
   DEV="$2"
   SLICE_FILE="$3"
-  MODE="$4"  # "612" or "v710"
+  MODE="$4"  # "612" or "v80"
 
   ui_print "- Verifying $LABEL baseline blocks before patching..."
-  while IFS=' ' read -r BLK_OFF BLK_CNT SHA_V710 SHA_612 ENT_V710 ENT_612; do
+  while IFS=' ' read -r BLK_OFF BLK_CNT SHA_V80 SHA_612 ENT_V80 ENT_612; do
     [ -z "$BLK_OFF" ] && continue
     case "$BLK_OFF" in \#*) continue ;; esac
     CUR_SHA="$(dd if="$DEV" bs=4096 skip="$BLK_OFF" count="$BLK_CNT" 2>/dev/null | sha256_of_stdin)"
-    if [ "$CUR_SHA" != "$SHA_V710" ] && [ "$CUR_SHA" != "$SHA_612" ]; then
-      abort "$LABEL block $BLK_OFF ($BLK_CNT blks) matches neither v7.10 nor 6.12.119! Refusing to patch unknown ROM."
+    if [ "$CUR_SHA" != "$SHA_V80" ] && [ "$CUR_SHA" != "$SHA_612" ]; then
+      abort "$LABEL block $BLK_OFF ($BLK_CNT blks) matches neither v8.0 nor 6.12.119! Refusing to patch unknown ROM."
     fi
   done < "$SLICE_FILE"
 
   ui_print "- Patching $LABEL ($MODE surgical EROFS slices)..."
-  while IFS=' ' read -r BLK_OFF BLK_CNT SHA_V710 SHA_612 ENT_V710 ENT_612; do
+  while IFS=' ' read -r BLK_OFF BLK_CNT SHA_V80 SHA_612 ENT_V80 ENT_612; do
     [ -z "$BLK_OFF" ] && continue
     case "$BLK_OFF" in \#*) continue ;; esac
     if [ "$MODE" = "612" ]; then
       TGT_SHA="$SHA_612"
       TGT_ENT="$ENT_612"
     else
-      TGT_SHA="$SHA_V710"
-      TGT_ENT="$ENT_V710"
+      TGT_SHA="$SHA_V80"
+      TGT_ENT="$ENT_V80"
     fi
     unzip -p "$ZIPFILE" "$TGT_ENT" | dd of="$DEV" bs=4096 seek="$BLK_OFF" count="$BLK_CNT" conv=notrunc 2>/dev/null \
       || abort "Slice write failed on $LABEL @ blk $BLK_OFF"
@@ -330,8 +331,8 @@ check_device
 set_progress 0.05
 
 ui_print "========================================"
-ui_print " Tarostream Kernel 6.12.119 Installer v3"
-ui_print " Xiaomi 15 (dada) | ColorOS 17 V6 v7.10"
+ui_print " Tarostream Kernel 6.12.119 Installer v4"
+ui_print " Xiaomi 15 (dada) | ColorOS 17 V6 v8.0"
 ui_print " Active Slot: ${SLOT}"
 ui_print "========================================"
 
@@ -347,7 +348,7 @@ else
   probe_keycheck
   ui_print " "
   ui_print " [VOL UP]   Install Kernel 6.12.119"
-  ui_print " [VOL DOWN] Restore Original Kernel 6.6.163 (v7.10)"
+  ui_print " [VOL DOWN] Restore Original Kernel 6.6.163 (v8.0)"
   ui_print " Press Volume Up or Volume Down (15s timeout -> Install)..."
 
   choose_vol 15 UP
@@ -388,22 +389,22 @@ else
       ui_print "=> Selected GPU: Undervolt/OC (speed_bin=232 1100MHz TURBO)"
     fi
   else
-    MODE="v710"
-    ROOT_CHOICE="v710-orig"
-    ui_print "=> Selected: Restore Original Kernel 6.6.163 (v7.10)"
+    MODE="v80"
+    ROOT_CHOICE="v80-orig"
+    ui_print "=> Selected: Restore Original Kernel 6.6.163 (v8.0)"
     ui_print " "
-    ui_print " Select v7.10 GPU Profile to Restore:"
-    ui_print " [VOL UP]   Stock GPU (v7.10 vendor_boot_stock)"
-    ui_print " [VOL DOWN] Undervolt/OC GPU (v7.10 vendor_boot_uvoc) [Default]"
-    ui_print " Press Volume Up or Volume Down (15s timeout -> v7.10 UVOC)..."
+    ui_print " Select v8.0 GPU Profile to Restore:"
+    ui_print " [VOL UP]   Stock GPU (v8.0 vendor_boot_stock)"
+    ui_print " [VOL DOWN] Undervolt/OC GPU (v8.0 vendor_boot_uvoc) [Default]"
+    ui_print " Press Volume Up or Volume Down (15s timeout -> v8.0 UVOC)..."
 
     choose_vol 15 DOWN
     if [ "$CHOSEN" = "UP" ]; then
       GPU_CHOICE="stock"
-      ui_print "=> Restoring v7.10 Stock GPU (vendor_boot_stock)"
+      ui_print "=> Restoring v8.0 Stock GPU (vendor_boot_stock)"
     else
       GPU_CHOICE="uvoc"
-      ui_print "=> Restoring v7.10 Undervolt/OC GPU (vendor_boot_uvoc)"
+      ui_print "=> Restoring v8.0 Undervolt/OC GPU (vendor_boot_uvoc)"
     fi
   fi
 fi
@@ -435,24 +436,24 @@ if [ "$MODE" = "612" ]; then
   VDLKM_BYTES="$SHA_612_VDLKM_BYTES"
   VDLKM_SHA="$SHA_612_VDLKM"
 else
-  BOOT_ENTRY="payload/v710/boot.img"
-  BOOT_BYTES="$SHA_V710_BOOT_BYTES"
-  BOOT_SHA="$SHA_V710_BOOT"
+  BOOT_ENTRY="payload/v80/boot.img"
+  BOOT_BYTES="$SHA_V80_BOOT_BYTES"
+  BOOT_SHA="$SHA_V80_BOOT"
   if [ "$GPU_CHOICE" = "stock" ]; then
-    VBOOT_ENTRY="payload/v710/vendor_boot_stock.img"
-    VBOOT_BYTES="$SHA_V710_VBOOT_STOCK_BYTES"
-    VBOOT_SHA="$SHA_V710_VBOOT_STOCK"
+    VBOOT_ENTRY="payload/v80/vendor_boot_stock.img"
+    VBOOT_BYTES="$SHA_V80_VBOOT_STOCK_BYTES"
+    VBOOT_SHA="$SHA_V80_VBOOT_STOCK"
   else
-    VBOOT_ENTRY="payload/v710/vendor_boot_uvoc.img"
-    VBOOT_BYTES="$SHA_V710_VBOOT_UVOC_BYTES"
-    VBOOT_SHA="$SHA_V710_VBOOT_UVOC"
+    VBOOT_ENTRY="payload/v80/vendor_boot_uvoc.img"
+    VBOOT_BYTES="$SHA_V80_VBOOT_UVOC_BYTES"
+    VBOOT_SHA="$SHA_V80_VBOOT_UVOC"
   fi
-  SYSDLKM_ENTRY="payload/v710/system_dlkm.img"
-  SYSDLKM_BYTES="$SHA_V710_SYSDLKM_BYTES"
-  SYSDLKM_SHA="$SHA_V710_SYSDLKM"
-  VDLKM_ENTRY="payload/v710/vendor_dlkm.img"
-  VDLKM_BYTES="$SHA_V710_VDLKM_BYTES"
-  VDLKM_SHA="$SHA_V710_VDLKM"
+  SYSDLKM_ENTRY="payload/v80/system_dlkm.img"
+  SYSDLKM_BYTES="$SHA_V80_SYSDLKM_BYTES"
+  SYSDLKM_SHA="$SHA_V80_SYSDLKM"
+  VDLKM_ENTRY="payload/v80/vendor_dlkm.img"
+  VDLKM_BYTES="$SHA_V80_VDLKM_BYTES"
+  VDLKM_SHA="$SHA_V80_VDLKM"
 fi
 
 set_progress 0.20
@@ -508,7 +509,7 @@ if [ "$MODE" = "612" ]; then
     ui_print " Manager: KernelSU v3.3.1-61 (32741)"
   fi
 else
-  ui_print " SUCCESS: Restored Original v7.10 (6.6.163)"
+  ui_print " SUCCESS: Restored Original v8.0 (6.6.163)"
   ui_print " GPU: ${GPU_CHOICE} | All 6 partitions bit-exact!"
 fi
 ui_print "========================================"
