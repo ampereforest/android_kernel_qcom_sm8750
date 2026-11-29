@@ -1,6 +1,12 @@
 name: Build Static AArch64 keycheck (Android NDK)
 
 on:
+  push:
+    branches:
+      - tarostream-6.12.119
+    paths:
+      - '.github/installer/keycheck.c'
+      - '.github/workflows/build-keycheck.yml'
   workflow_dispatch:
 
 permissions:
