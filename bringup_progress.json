@@ -1,7 +1,7 @@
 {
-  "updated_at": "2026-11-29 13:26 +07:00",
-  "current_phase": "COMPLETE — Dual BakaSU (35289) + KernelSU (32741) 100% KMI Parity + Interactive TWRP v2 Installer & 6.6.163 Restorer (6/6 Verified)",
-  "overall_status": "100% DUAL-ROOT CI & TWRP V2 VERIFIED",
+  "updated_at": "2026-11-29 14:15 +07:00",
+  "current_phase": "COMPLETE — Dual BakaSU (35289) + KernelSU (32741) 100% KMI Parity + TWRP v3 Static Keycheck Installer & 5 Zero-Prompt Variant ZIPs (11/11 Verified)",
+  "overall_status": "100% DUAL-ROOT CI & TWRP V3 VERIFIED",
   "progress_pct": 100,
   "branch_url": "https://github.com/ampereforest/android_kernel_qcom_sm8750/tree/tarostream-6.12.119",
   "pages_url": "https://ampereforest.github.io/android_kernel_qcom_sm8750/",
@@ -23,9 +23,9 @@
       "detail": "592 stripped .ko modules (590 unique stems; 523/609 live v7.10 modules built from source): 129 system_dlkm, 2 0-NEON Oplus bridges, 328 SoC+dada (269/272 SM8750 + 11/11 [59 .ko] Xiaomi dada), 86 OOT (25/25 targets), 47 dada-closed-modules (port-6.12.119 @ 66d2260)."
     },
     {
-      "label": "Interactive v2 TWRP Sideload Installer & Bit-Exact 6.6.163 Restorer (229.96 MiB)",
+      "label": "TWRP v3 Interactive Installer (Static ARM64 keycheck) + 5 Zero-Prompt Variant ZIPs",
       "state": "VERIFIED",
-      "detail": "Self-contained POSIX sh update-binary (high-FD safe >> /proc/self/fd/$OUTFD, zero AOSP updater deadlocks, ZERO super resizes: system_dlkm 13.95 <= 14.59 MiB, vendor_dlkm 29.52 <= 84.38 MiB, surgical vendor 52 KiB & odm 40 KiB). Interactive Vol Up/Down menus (Install 6.12.119 [BakaSU/KernelSU x Stock/UVOC] or Restore 6.6.163 v7.10 [Stock/UVOC]). 6/6 host simulations BIT-EXACT PASSED (FD 23 EOF + fsck.erofs)."
+      "detail": "Fixed YuKongA SM8750 TWRP volume-key non-response by compiling a static AArch64 Android NDK keycheck ELF (EVIOCGBIT + poll(), Run #46236264668, 870 KiB, 0 dynamic deps) AND shipping 5 standalone zero-prompt instant-flash ZIPs (BakaSU/KernelSU x Stock/UVOC GPU at ~55.5 MiB each + 120.77 MiB Restore-Kernel-6.6.163-v7.10-Original.zip). High-FD POSIX dash/ash/mksh safe (tracked CHILD_PID + wait, >> /proc/self/fd/$OUTFD, zero super resizes). 11/11 host simulations BIT-EXACT PASSED (FD 23 EOF + fsck.erofs)."
     },
     {
       "label": "0-NEON ColorOS 17 Oplus Bridges (oplus_hans & oplus_network_vnet)",
@@ -33,9 +33,9 @@
       "detail": "Rebuilt from clean 6.12 C sources with -mgeneral-regs-only: oplus_hans.ko (42,216 B) & oplus_network_vnet.ko (32,128 B). 0 NEON instructions, 0 strlcpy/kmalloc_trace, 100% genl/binder/signal/netfilter/ovnet ABI verified."
     },
     {
-      "label": "Live v7.10 Device & Canonical Workspace Untouched",
+      "label": "Strict Device Isolation & Workspace Hygiene",
       "state": "VERIFIED",
-      "detail": "Connected Xiaomi 15 dada (d90f8986) remained 100% read-only from this track (0 writes, 0 reboots); canonical v7.10 ROM trees untouched; zero PII across all commits, logs, and dashboards."
+      "detail": "Zero USB/ADB/fastboot actions performed on Xiaomi 15 (dada) during v3 packaging; canonical v7.10 ROM trees untouched; zero PII across all commits, logs, and dashboards."
     }
   ],
   "milestones": [
@@ -90,10 +90,10 @@
     },
     {
       "id": "M8",
-      "title": "Interactive v2 TWRP Sideload Installer & 6.6.163 Restorer ZIP",
+      "title": "TWRP v3 Static Keycheck Installer & 5 Zero-Prompt Variant ZIPs",
       "status": "done",
-      "detail": "Built & 6/6 host-simulated ColorOS17-V6-v7.10-Kernel-6.12.119-tarostream.zip (229.96 MiB, sha256: 57023703...): zero-hang high-FD update-binary, zero super resizes, Vol Up/Down menus, and bit-exact 6.6.163 restore.",
-      "ref": "Checkpoint 7 (Actions 25-28)"
+      "detail": "Built & 11/11 host-simulated v3 Interactive ZIP (230.34 MiB, sha256: e5d0b875..., static AArch64 keycheck Run #46236264668) + 5 standalone zero-prompt ZIPs (BakaSU/KernelSU x Stock/UVOC + 6.6.163 v7.10 Restore), all BIT-EXACT over FD 23.",
+      "ref": "Checkpoint 8 (Actions 29-32)"
     }
   ]
 }
