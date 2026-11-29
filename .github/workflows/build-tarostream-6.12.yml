@@ -4,6 +4,9 @@ on:
   push:
     branches:
       - tarostream-6.12.119
+    paths-ignore:
+      - '.github/installer/**'
+      - '.github/workflows/build-keycheck.yml'
   workflow_dispatch:
     inputs:
       clang_version:
