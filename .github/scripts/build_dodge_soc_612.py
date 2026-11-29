@@ -44,7 +44,8 @@ DADA_OVERRIDES = {
     "CONFIG_QCOM_TZMEM": "m",
     "CONFIG_QCOM_TZMEM_MODE_SHMBRIDGE": "y",
     "CONFIG_QCOM_VM_ALIVE_LOG_ENCRYPT": "y",
-    "CONFIG_QCOM_MINIDUMP_SMEM": "y",
+    # Disabled on Xiaomi dada: minidump_smem.c interferes with Xiaomi SMEM md_global_toc & breaks last_kmsg capture
+    "CONFIG_QCOM_MINIDUMP_SMEM": "n",
     "CONFIG_QCOM_MEMORY_DUMP_V2": "n",
     "CONFIG_OF": "y",
     "CONFIG_PM": "y",

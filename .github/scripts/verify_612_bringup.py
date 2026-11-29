@@ -278,16 +278,16 @@ def main():
         "oplus_hans.ko", "oplus_network_vnet.ko",
         "qcom-scm.ko", "si_core_module.ko", "smcinvoke_dlkm.ko",
         "qcom_ice.ko", "ufs_qcom.ko", "dwc3-msm.ko",
-        "msm_drm.ko", "msm_kgsl.ko", "synaptics_tcm2.ko", "xiaomi_touch.ko",
-        "machine_dlkm.ko", "cnss2.ko", "cnss_utils.ko", "cfg80211.ko", "qca_cld3_peach_v2.ko",
+        "sync_fence.ko", "msm_drm.ko", "msm_kgsl.ko", "synaptics_tcm2.ko", "xiaomi_touch.ko",
+        "machine_dlkm.ko", "cs35l43_dlkm.ko", "cnss2.ko", "cnss_utils.ko", "cfg80211.ko", "qca_cld3_peach_v2.ko",
         "ipam.ko", "rmnet_core.ko", "rmnet_mem.ko", "smem-mailbox.ko",
         "qcom_wdt_core.ko", "gh_virt_wdt.ko", "mpam.ko", "cpu_mpam.ko", "platform_mpam.ko",
-        "qcom-hv-haptics.ko",
+        "qcom-hv-haptics.ko", "camera.ko",
     )
     if not args.gki_only:
-        for req in ("oplus_hans.ko", "oplus_network_vnet.ko", "qcom-scm.ko", "smcinvoke_dlkm.ko", "cfg80211.ko", "rmnet_mem.ko", "smem-mailbox.ko"):
+        for req in CRITICAL_ZERO_UNDEF_MODS:
             if req not in ko_names:
-                errors.append(f"Required module missing: {req}")
+                errors.append(f"Required critical module missing: {req}")
         for banned in ("memory_dump_v2.ko", "qseecom_dlkm.ko"):
             if banned in ko_names:
                 errors.append(f"Forbidden SM8750 dada hazard module present: {banned}")

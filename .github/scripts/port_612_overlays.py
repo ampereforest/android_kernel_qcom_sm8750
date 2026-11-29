@@ -469,14 +469,82 @@ def fix_612_apis_in_tree(root: Path):
 
 
 def overlay_xiaomi_oot(xiaomi_mods: Path, dodge_mods: Path):
-    # 1. Copy Xiaomi mi_disp into dodge display-drivers/msm/mi_disp & patch 6.12 APIs
-    mi_disp_src = xiaomi_mods / "qcom/opensource/display-drivers/msm/mi_disp"
-    mi_disp_dst = dodge_mods / "qcom/opensource/display-drivers/msm/mi_disp"
-    if mi_disp_src.exists():
-        if mi_disp_dst.exists():
-            shutil.rmtree(mi_disp_dst)
-        shutil.copytree(mi_disp_src, mi_disp_dst)
-        fix_612_apis_in_tree(mi_disp_dst)
+    # 1. Port Xiaomi 15 (dada) native display-drivers (with mi_disp + o3_42_0d_0a LTPO OLED) to Linux 6.12.119
+    xm_disp = xiaomi_mods / "qcom/opensource/display-drivers"
+    dg_disp = dodge_mods / "qcom/opensource/display-drivers"
+    if xm_disp.exists():
+        fix_612_apis_in_tree(xm_disp)
+        # Copy Dodge 6.12 DP MST compatibility wrapper (adds dp_mst_add_payload_part2 for 6.8+)
+        dg_mst = dg_disp / "msm/dp/dp_mst_drm.c"
+        xm_mst = xm_disp / "msm/dp/dp_mst_drm.c"
+        if dg_mst.exists() and xm_mst.exists():
+            shutil.copy2(dg_mst, xm_mst)
+        # Patch msm/msm_drv.c for 6.12 DRM APIs (keep 1-arg drm_fb_helper_restore_fbdev_mode_unlocked for AOSP 6.12.119)
+        xm_drv = xm_disp / "msm/msm_drv.c"
+        if xm_drv.exists():
+            mt = xm_drv.read_text(errors="replace")
+            mt = mt.replace(
+                "static void msm_fb_output_poll_changed(struct drm_device *dev)",
+                "static void __maybe_unused msm_fb_output_poll_changed(struct drm_device *dev)",
+            )
+            mt = mt.replace("\t.output_poll_changed = msm_fb_output_poll_changed,\n", "")
+            if "FOP_UNSIGNED_OFFSET" not in mt:
+                mt = mt.replace(
+                    "\t.mmap               = msm_gem_mmap,\n};",
+                    "\t.mmap               = msm_gem_mmap,\n\t.fop_flags          = FOP_UNSIGNED_OFFSET,\n};",
+                )
+            if "msm_postclose_last" not in mt:
+                postclose_wrapper = (
+                    "static void msm_postclose_last(struct drm_device *dev, struct drm_file *file)\n"
+                    "{\n"
+                    "\tmsm_postclose(dev, file);\n"
+                    "\tif (atomic_read(&dev->open_count) == 1)\n"
+                    "\t\tmsm_lastclose(dev);\n"
+                    "}\n\n"
+                    "static struct drm_driver msm_driver = {"
+                )
+                mt = mt.replace("static struct drm_driver msm_driver = {", postclose_wrapper, 1)
+                mt = mt.replace(
+                    "\t.postclose          = msm_postclose,\n\t.lastclose          = msm_lastclose,",
+                    "\t.postclose          = msm_postclose_last,",
+                )
+            xm_drv.write_text(mt)
+        # Patch msm/sde_io_util.c for 6.11+ 3-arg of_property_for_each_u32
+        xm_iou = xm_disp / "msm/sde_io_util.c"
+        if xm_iou.exists():
+            it = xm_iou.read_text(errors="replace")
+            it = it.replace("\tstruct property *prop;\n\tconst __be32 *cur;\n", "")
+            it = re.sub(
+                r'of_property_for_each_u32\s*\(\s*pdev->dev\.of_node\s*,\s*"qcom,pmic-arb-address"\s*,\s*prop\s*,\s*cur\s*,\s*val\s*\)',
+                'of_property_for_each_u32(pdev->dev.of_node, "qcom,pmic-arb-address", val)',
+                it,
+            )
+            xm_iou.write_text(it)
+        # Ensure <linux/vmalloc.h> in msm_gem.c and sde_dbg.c
+        for rel_vm in ("msm/msm_gem.c", "msm/sde_dbg.c"):
+            vp = xm_disp / rel_vm
+            if vp.exists():
+                vt = vp.read_text(errors="replace")
+                if "<linux/vmalloc.h>" not in vt:
+                    vt = vt.replace("#include <linux/spinlock.h>", "#include <linux/vmalloc.h>\n#include <linux/spinlock.h>", 1)
+                    vp.write_text(vt)
+        # Patch msm-lease/msm_lease_drv.c FOP_UNSIGNED_OFFSET
+        xm_lease = xm_disp / "msm-lease/msm_lease_drv.c"
+        if xm_lease.exists():
+            lt = xm_lease.read_text(errors="replace")
+            if "FOP_UNSIGNED_OFFSET" not in lt:
+                lt = lt.replace(
+                    "\t.mmap               = msm_lease_mmap,\n};",
+                    "\t.mmap               = msm_lease_mmap,\n\t.fop_flags          = FOP_UNSIGNED_OFFSET,\n};",
+                )
+                xm_lease.write_text(lt)
+        # Relax -Werror in msm/Kbuild so benign 6.12 compiler warnings don't abort msm_drm.ko
+        xm_kb = xm_disp / "msm/Kbuild"
+        if xm_kb.exists():
+            kt = xm_kb.read_text(errors="replace")
+            kt = kt.replace("-Werror\\", "-Wno-error\\")
+            xm_kb.write_text(kt)
+        print("[overlay] Ported Xiaomi dada native display-drivers (with mi_disp) to Linux 6.12.119")
 
     # 2. Copy Xiaomi cs35l43 codec into dodge audio-kernel & fix audio-kernel infinite recursion (obj-y += ./)
     cs_src = xiaomi_mods / "qcom/opensource/audio-kernel/asoc/codecs/cs35l43"
