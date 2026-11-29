@@ -1,0 +1,43 @@
+name: Build Static AArch64 keycheck (Android NDK)
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build-keycheck:
+    name: Compile Static AArch64 keycheck (aarch64-linux-android34-clang)
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+
+    steps:
+      - name: Checkout tarostream-6.12.119
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 1
+
+      - name: Compile Static AArch64 keycheck with Android NDK
+        run: |
+          set -euo pipefail
+          CC="$(find "${ANDROID_NDK_LATEST_HOME:-/usr/local/lib/android/sdk/ndk}" /usr/local/lib/android -name 'aarch64-linux-android34-clang' 2>/dev/null | sort -V | tail -n 1 || true)"
+          if [ -z "$CC" ]; then
+            CC="$(find /usr/local/lib/android -name 'aarch64-linux-android*-clang' 2>/dev/null | sort -V | tail -n 1)"
+          fi
+          echo "Using NDK compiler: $CC"
+          "$CC" --version | head -n 2
+          mkdir -p out
+          "$CC" -O2 -static -s -Wall -Wextra -Werror .github/installer/keycheck.c -o out/keycheck
+          ls -lh out/keycheck
+          file out/keycheck
+          readelf -h out/keycheck | grep -E "Class:|Machine:|Type:"
+          readelf -d out/keycheck 2>&1 || true
+          sha256sum out/keycheck | tee out/keycheck.sha256
+
+      - name: Upload Static AArch64 keycheck
+        uses: actions/upload-artifact@v4
+        with:
+          name: keycheck-aarch64-static
+          path: out/
+          retention-days: 14
