@@ -1,8 +1,9 @@
 {
-  "installer_version": "v3-twrp-keycheck-and-standalone-variants",
+  "installer_version": "v4-twrp-v8.0-keycheck-and-standalone-variants",
   "kernel_release": "6.12.119-4k-tarostream",
   "device": "dada",
-  "rom_baseline": "ColorOS 17 V6 Port MOD v7.10 (PLZ110_11.C.17_1170_202611272230)",
+  "rom_baseline": "ColorOS 17 V6 Port MOD v8.0 (PLZ110_11.C.17_1180_202611291330)",
+  "super_img_sha256": "9b0b2df9a3e38a4ed622a1351a950e82f8b1d776560957c0cc7e86e1f3e0a6c0",
   "zero_super_resize": true,
   "keycheck_aarch64_static": {
     "bytes": 890416,
@@ -34,12 +35,12 @@
     "vendor_boot_stock": {
       "file": "vendor_boot_stock.img",
       "size": 100663296,
-      "sha256": "edc5fffb752aac6fdd6ecd3cc9381edd7a709845feff5ffb3fcaca50013d1f49"
+      "sha256": "065d8a89e7be11c13ba6fd404999bd5b4396452cf06ae328b21d57c4fac143fc"
     },
     "vendor_boot_uvoc": {
       "file": "vendor_boot_uvoc.img",
       "size": 100663296,
-      "sha256": "0c4ec838be7bdbfdee1ef34e8306da7b865516ec8bcd5192a2858f938b80c869"
+      "sha256": "16d29330fa0786754411afd1d67f3be38734a529a7c09b0b1b1df509eae59833"
     },
     "ramdisk_orig_ko_count": 437,
     "ramdisk_612_ko_count": 374,
@@ -50,7 +51,7 @@
     "ramdisk_modules_load_recovery_count": 372,
     "uvoc_dtb_roundtrip_verified": true
   },
-  "v710_restore_boot": {
+  "v80_restore_boot": {
     "boot": {
       "size": 100663296,
       "sha256": "2b0b9a36b204cfe4e87c95292154d91b24b6f9619d834aefb98e20ab88f4f7c3"
@@ -69,15 +70,15 @@
       "partition": "system_dlkm",
       "slot_bytes": 15294464,
       "raw_erofs_612_bytes": 14622720,
-      "fits_in_v710_slot": true,
+      "fits_in_v80_slot": true,
       "zero_resize_verified": true,
       "erofs_fsck_passed": true,
       "selinux_xattrs_verified": {
         "lib/modules/6.12.119-4k-tarostream/modules.dep": "u:object_r:system_dlkm_file:s0",
         "etc/build.prop": "u:object_r:system_dlkm_file:s0"
       },
-      "sha256_612": "31b3ff1a1127b830bb58766b140f5b9b2ea2d617e2df065abbabc55ef2b97782",
-      "sha256_v710": "c6bece643f8116746cb7f5407fea445a28196322c94815f8904df32995ea9cb8",
+      "sha256_612": "d88e3d18a0fdaf7b683be76b63f0dbc41c2b485cf1ab07e59e5d91b851cbf80c",
+      "sha256_v80": "c6bece643f8116746cb7f5407fea445a28196322c94815f8904df32995ea9cb8",
       "mod_stats": {
         "installed_612_ko": 111,
         "modules_load_count": 111
@@ -87,17 +88,17 @@
       "partition": "vendor_dlkm",
       "slot_bytes": 88477696,
       "raw_erofs_612_bytes": 30953472,
-      "fits_in_v710_slot": true,
+      "fits_in_v80_slot": true,
       "zero_resize_verified": true,
       "erofs_fsck_passed": true,
       "selinux_xattrs_verified": {
         "lib/modules/modules.dep": "u:object_r:vendor_file:s0",
         "lib/modules/modules.blocklist": "u:object_r:vendor_file:s0"
       },
-      "sha256_612": "e77aeb2557c0fd883bf83f5d9b0d5f75e51f2f0bd197d31763f4717ec847862c",
-      "sha256_v710": "4e0fb11fcc48ca223a9285997ab5669743b25ca43e1db3d42ec1feacdb1858b8",
+      "sha256_612": "b216db5cd3f99a6c27a114fd6814df33a4920cfc09b7e90d7e10895919104f2e",
+      "sha256_v80": "4e0fb11fcc48ca223a9285997ab5669743b25ca43e1db3d42ec1feacdb1858b8",
       "mod_stats": {
-        "orig_v710_ko": 394,
+        "orig_v80_ko": 394,
         "replaced_612_ko": 335,
         "added_612_ko": 139,
         "removed_stale_66_ko": 59,
@@ -109,37 +110,42 @@
     "vendor": {
       "partition": "vendor",
       "slot_bytes": 607125504,
-      "fits_in_v710_slot": true,
+      "fits_in_v80_slot": true,
       "zero_resize_verified": true,
       "erofs_fsck_passed": true,
       "selinux_xattrs_verified": {
         "etc/hans/oplus_hans.ko": "u:object_r:vendor_file:s0",
-        "build.prop": "u:object_r:vendor_file:s0"
+        "build.prop": "u:object_r:vendor_file:s0",
+        "bin/hw/xmvibproxy": "u:object_r:hal_vibrator_default_exec:s0",
+        "bin/cos17_thermal_once": "u:object_r:cos17_memkiller_exec:s0"
       },
       "mounted_readback_sha256_verified": true,
       "mounted_readback_sha256": "0fb4a3d5b1771dd03f1324843edb50e76c95638f7525dde5941ef1550773b4b6",
-      "preserved_configs": {
+      "v80_assets_verified_intact": {
+        "bin/hw/xmvibproxy": "459b352606dbc6a6eb2d7066c46cbb15e0714b9836cd0551e7aeda0e5e7d86d4",
+        "bin/cos17_thermal_once": "ff44849ad51ddec3d0b306c8559e6725106affa240982164e90599a40813610f",
         "etc/perf/thermalbreakboostconfig.xml": "157f66fac370a8207d165c80c191aacffc7b3e522bb4021b08c7bb23b08fa8f7"
       },
-      "full_sha256_v710": "261823acbd456058daa374cea45863651773d5d4afb23196273b3b2905013eee",
-      "full_sha256_612": "9718df75e64e2f6e51a828029c461ad3fa463d62551f2d944cf53aa1baccc419",
+      "preserved_files_total_verified": 3,
+      "full_sha256_v80": "9fd12541e86d423b42693ede2f063ad27fa462341fb33dfea2b242891f725bd5",
+      "full_sha256_612": "d5d9772f4698a9d7b4fc8f3caf93d44a375cc047b564fb99bad051537585e7bb",
       "slices": [
         {
           "blk_off": 0,
           "blk_cnt": 1,
-          "sha256_v710": "70101e1dbc1fd19c14cf6ca2a6febe8c4f8d04da194a134ed89afb4f5dc635b5",
-          "sha256_612": "cdfe08c49e1aa3077abb8ad7a150a000e68859cc0008ee7ad9ae93fed9bae3fb"
+          "sha256_v80": "390bf793d90bdee8a4f8d3569e8970c875d8889b0ac92dc759babc275780fb81",
+          "sha256_612": "651510b956f94324f89676a7ec1c9f5b687ee2bc734de451d40730cb2328b1cd"
         },
         {
-          "blk_off": 59002,
+          "blk_off": 59014,
           "blk_cnt": 1,
-          "sha256_v710": "c6397d8b264424a0a47b0ba5e4789993af5bb7314e0965a84e3557a18f492fe8",
-          "sha256_612": "45a48536a1a1786c6004537e32b22ec507e53809f03ba28d9994fd23904e3b0b"
+          "sha256_v80": "662395d0cd0a58d0ce02a7ae1bdd00e8bedbcc00b0494c93b5b9edf5e750a269",
+          "sha256_612": "71eeec3a7c9ff0f26cee7c7a0d9fbc5f3ff8562a79f3102d5bd8615c55551df0"
         },
         {
-          "blk_off": 144116,
+          "blk_off": 144128,
           "blk_cnt": 11,
-          "sha256_v710": "61d9e6520ef1b93e440f9c235baca40cac8a44cd938a93019acb62f220d02cb9",
+          "sha256_v80": "61d9e6520ef1b93e440f9c235baca40cac8a44cd938a93019acb62f220d02cb9",
           "sha256_612": "58fa47f0217ea13424eb22974b058f9fd47e40b79924bb0291edb4899f644aa7"
         }
       ],
@@ -148,51 +154,58 @@
     "odm": {
       "partition": "odm",
       "slot_bytes": 2831155200,
-      "fits_in_v710_slot": true,
+      "fits_in_v80_slot": true,
       "zero_resize_verified": true,
       "erofs_fsck_passed": true,
       "selinux_xattrs_verified": {
         "lib/modules/oplus_network_vnet.ko": "u:object_r:vendor_file:s0",
-        "etc/build.prop": "u:object_r:vendor_configs_file:s0"
+        "etc/build.prop": "u:object_r:vendor_configs_file:s0",
+        "lib64/camera/plugins/com.xiaomi.plugin.facealignpreview.so": "u:object_r:vendor_file:s0",
+        "lib64/libmorpho_Depurple.so": "u:object_r:vendor_file:s0"
       },
       "mounted_readback_sha256_verified": true,
       "mounted_readback_sha256": "1e086adde21183d9c46fce4201fb5b90bc5882fed57c6409eb1ad42218a2ab5a",
-      "preserved_configs": {
-        "etc/thermalbreakboostconfig.xml": "262d586aab652866ecf82d5670956c5e8415351c9c2c5fc46172c198a99e72e1"
+      "v80_assets_verified_intact": {
+        "lib64/camera/plugins/com.xiaomi.plugin.facealignpreview.so": "916fa07410b43a7ceac9322e02a69d673173786ba676bde767dc99c57a9b7e9b",
+        "lib64/libmorpho_Depurple.so": "95ab405ada2441def83dd389d6dae829aa4e2db1d332813ee2c85dffaac22e1c",
+        "etc/thermalbreakboostconfig.xml": "262d586aab652866ecf82d5670956c5e8415351c9c2c5fc46172c198a99e72e1",
+        "dada_rtp_waveforms_verified": 30,
+        "odm_etc_camera_files_verified": 1303
       },
-      "full_sha256_v710": "85219c40bbe582e11b439dcdb0429ca3f1add3e9810b6e2c0a9917f8097bae77",
-      "full_sha256_612": "8d186910a9ddc36567c215226534ffd31c0c25a23048b800e18df64d54b346b7",
+      "preserved_files_total_verified": 1336,
+      "full_sha256_v80": "73ee88cc5211cb829c741370f4ce8a40b46ba168fb714307aaf7cb5ae5acecf3",
+      "full_sha256_612": "2ee45f338fa59d9ee8b455931aff1f5196f5f5ecc43ba2555820c78056d124f4",
       "slices": [
         {
           "blk_off": 0,
           "blk_cnt": 1,
-          "sha256_v710": "7d1d5dce0988bf0849458cee6081f948652188684a10560ace080d40358632eb",
-          "sha256_612": "baec3677aa5d4d32ede015a01b46cca060850dccb5990252ba9cf1a7b977b6e4"
+          "sha256_v80": "ea8c8bf8aacea8cf18e3ca54218c3349d2e76d56e24e9e565708cf975df22406",
+          "sha256_612": "435fd13a1618aade4e3ad02fde77249144c3bff901760697bed5bc58025c6e50"
         },
         {
-          "blk_off": 466638,
+          "blk_off": 466643,
           "blk_cnt": 1,
-          "sha256_v710": "0b47fbdac0af9d1490817d214cbd47a0b89c40aa0e6ac24a85919e8842807003",
-          "sha256_612": "98a03016ea4f8154f8ecd960a8b107a91c33efdf39ef187ba53df270ee33c32a"
+          "sha256_v80": "f6f39b027e64b94eb0d406b2cb42bc941108b43ca610b79143d1316761a3330c",
+          "sha256_612": "77d68b5856c58284a35841a8f22b2fcfc15225749d29faba37591b6cec750c65"
         },
         {
-          "blk_off": 686862,
+          "blk_off": 686867,
           "blk_cnt": 8,
-          "sha256_v710": "c35020473aed1b4642cd726cad727b63fff2824ad68cedd7ffb73c7cbd890479",
+          "sha256_v80": "c35020473aed1b4642cd726cad727b63fff2824ad68cedd7ffb73c7cbd890479",
           "sha256_612": "a9fa57c8858ff43b10a7147a1c84f8d368794dbe2f07b53e466e6b398c66f3a4"
         }
       ],
       "total_slice_bytes": 40960
     }
   },
-  "zip_path": "/run/media/low/Local Disk/Project1/kernel-6.12-bringup/release/ColorOS17-V6-v7.10-Kernel-6.12.119-tarostream.zip",
-  "zip_bytes": 241531307,
-  "zip_sha256": "e5d0b875ed4c3ae4a08fb187bfe03728d5d30c846fc0c129afff8a21fb3cc282",
+  "zip_path": "/run/media/low/Local Disk/Project1/kernel-6.12-bringup/release/ColorOS17-V6-v8.0-Kernel-6.12.119-tarostream.zip",
+  "zip_bytes": 241531617,
+  "zip_sha256": "fd29fd67e92ae53caef26ff269b3d891b79ac49f0a8b8294b8a491b423ef0fdd",
   "zip_entries": [
     [
       "META-INF/com/google/android/update-binary",
-      17222,
-      5081
+      17323,
+      5168
     ],
     [
       "META-INF/com/google/android/updater-script",
@@ -201,8 +214,8 @@
     ],
     [
       "OTA_MANIFEST.json",
-      7034,
-      2491
+      8064,
+      2909
     ],
     [
       "payload/612/boot_bakasu.img",
@@ -222,15 +235,15 @@
     [
       "payload/612/odm_slices/blk_0_1.bin",
       4096,
-      1295
+      1289
     ],
     [
-      "payload/612/odm_slices/blk_466638_1.bin",
+      "payload/612/odm_slices/blk_466643_1.bin",
       4096,
-      1495
+      1441
     ],
     [
-      "payload/612/odm_slices/blk_686862_8.bin",
+      "payload/612/odm_slices/blk_686867_8.bin",
       32768,
       8413
     ],
@@ -242,32 +255,32 @@
     [
       "payload/612/vendor_boot_stock.img",
       100663296,
-      8676338
+      8676318
     ],
     [
       "payload/612/vendor_boot_uvoc.img",
       100663296,
-      8675807
+      8675783
     ],
     [
       "payload/612/vendor_dlkm.img",
       88477696,
-      20909264
+      20909262
     ],
     [
       "payload/612/vendor_slices/blk_0_1.bin",
       4096,
-      1188
+      1189
     ],
     [
-      "payload/612/vendor_slices/blk_144116_11.bin",
+      "payload/612/vendor_slices/blk_144128_11.bin",
       45056,
       11600
     ],
     [
-      "payload/612/vendor_slices/blk_59002_1.bin",
+      "payload/612/vendor_slices/blk_59014_1.bin",
       4096,
-      1236
+      1234
     ],
     [
       "payload/bin/keycheck",
@@ -276,86 +289,86 @@
     ],
     [
       "payload/checksums.env",
-      1295,
+      1285,
       588
     ],
     [
       "payload/odm_slices.txt",
-      707,
-      353
+      702,
+      349
     ],
     [
-      "payload/v710/boot.img",
+      "payload/v80/boot.img",
       100663296,
       15912303
     ],
     [
-      "payload/v710/odm_slices/blk_0_1.bin",
+      "payload/v80/odm_slices/blk_0_1.bin",
       4096,
-      1294
+      1289
     ],
     [
-      "payload/v710/odm_slices/blk_466638_1.bin",
+      "payload/v80/odm_slices/blk_466643_1.bin",
       4096,
-      1491
+      1438
     ],
     [
-      "payload/v710/odm_slices/blk_686862_8.bin",
+      "payload/v80/odm_slices/blk_686867_8.bin",
       32768,
       46
     ],
     [
-      "payload/v710/system_dlkm.img",
+      "payload/v80/system_dlkm.img",
       15294464,
       13104065
     ],
     [
-      "payload/v710/vendor_boot_stock.img",
+      "payload/v80/vendor_boot_stock.img",
       100663296,
       32509964
     ],
     [
-      "payload/v710/vendor_boot_uvoc.img",
+      "payload/v80/vendor_boot_uvoc.img",
       100663296,
       32509291
     ],
     [
-      "payload/v710/vendor_dlkm.img",
+      "payload/v80/vendor_dlkm.img",
       88477696,
       65097153
     ],
     [
-      "payload/v710/vendor_slices/blk_0_1.bin",
+      "payload/v80/vendor_slices/blk_0_1.bin",
       4096,
-      1189
+      1188
     ],
     [
-      "payload/v710/vendor_slices/blk_144116_11.bin",
+      "payload/v80/vendor_slices/blk_144128_11.bin",
       45056,
       61
     ],
     [
-      "payload/v710/vendor_slices/blk_59002_1.bin",
+      "payload/v80/vendor_slices/blk_59014_1.bin",
       4096,
-      1233
+      1231
     ],
     [
       "payload/vendor_slices.txt",
-      725,
-      355
+      720,
+      354
     ]
   ],
   "standalone_variants": {
-    "Kernel-6.12.119-tarostream-BakaSU-StockGPU.zip": {
-      "file": "Kernel-6.12.119-tarostream-BakaSU-StockGPU.zip",
-      "path": "/run/media/low/Local Disk/Project1/kernel-6.12-bringup/release/variants/Kernel-6.12.119-tarostream-BakaSU-StockGPU.zip",
-      "bytes": 58204273,
-      "sha256": "1c80cb3a4932d4e6b3a433cc507e70d5ffc670fe224bc4acedc70260a9ff8c70",
+    "Kernel-6.12.119-tarostream-BakaSU-StockGPU-v8.0.zip": {
+      "file": "Kernel-6.12.119-tarostream-BakaSU-StockGPU-v8.0.zip",
+      "path": "/run/media/low/Local Disk/Project1/kernel-6.12-bringup/release/variants/Kernel-6.12.119-tarostream-BakaSU-StockGPU-v8.0.zip",
+      "bytes": 58204697,
+      "sha256": "e210d4bb4bc3ad115f8e492cd793652db4cdcc99d87f8cb26fffaa6b55ce30e9",
       "entries": [
         [
           "META-INF/com/google/android/update-binary",
-          17222,
-          5081
+          17323,
+          5168
         ],
         [
           "META-INF/com/google/android/updater-script",
@@ -364,8 +377,8 @@
         ],
         [
           "OTA_MANIFEST.json",
-          7034,
-          2491
+          8064,
+          2909
         ],
         [
           "payload/612/boot_bakasu.img",
@@ -375,15 +388,15 @@
         [
           "payload/612/odm_slices/blk_0_1.bin",
           4096,
-          1295
+          1289
         ],
         [
-          "payload/612/odm_slices/blk_466638_1.bin",
+          "payload/612/odm_slices/blk_466643_1.bin",
           4096,
-          1495
+          1441
         ],
         [
-          "payload/612/odm_slices/blk_686862_8.bin",
+          "payload/612/odm_slices/blk_686867_8.bin",
           32768,
           8413
         ],
@@ -395,451 +408,451 @@
         [
           "payload/612/vendor_boot_stock.img",
           100663296,
-          8676338
+          8676318
         ],
         [
           "payload/612/vendor_dlkm.img",
           88477696,
-          20909264
+          20909262
         ],
         [
           "payload/612/vendor_slices/blk_0_1.bin",
-          4096,
-          1188
-        ],
-        [
-          "payload/612/vendor_slices/blk_144116_11.bin",
-          45056,
-          11600
-        ],
-        [
-          "payload/612/vendor_slices/blk_59002_1.bin",
-          4096,
-          1236
-        ],
-        [
-          "payload/checksums.env",
-          1295,
-          588
-        ],
-        [
-          "payload/odm_slices.txt",
-          707,
-          353
-        ],
-        [
-          "payload/preset.env",
-          118,
-          96
-        ],
-        [
-          "payload/vendor_slices.txt",
-          725,
-          355
-        ]
-      ],
-      "mode": "612",
-      "root": "bakasu",
-      "gpu": "stock",
-      "label": "Kernel 6.12.119 + BakaSU (35289) + Stock GPU"
-    },
-    "Kernel-6.12.119-tarostream-BakaSU-UVOC_GPU.zip": {
-      "file": "Kernel-6.12.119-tarostream-BakaSU-UVOC_GPU.zip",
-      "path": "/run/media/low/Local Disk/Project1/kernel-6.12-bringup/release/variants/Kernel-6.12.119-tarostream-BakaSU-UVOC_GPU.zip",
-      "bytes": 58204350,
-      "sha256": "e963613fd7f0ec7f378525cfb4538a9829e5c6f089d44fc4c61ebe30620a8d41",
-      "entries": [
-        [
-          "META-INF/com/google/android/update-binary",
-          17222,
-          5081
-        ],
-        [
-          "META-INF/com/google/android/updater-script",
-          74,
-          76
-        ],
-        [
-          "OTA_MANIFEST.json",
-          7034,
-          2491
-        ],
-        [
-          "payload/612/boot_bakasu.img",
-          100663296,
-          15128580
-        ],
-        [
-          "payload/612/dtb_0_uvoc_verified.diff",
-          2986,
-          452
-        ],
-        [
-          "payload/612/odm_slices/blk_0_1.bin",
-          4096,
-          1295
-        ],
-        [
-          "payload/612/odm_slices/blk_466638_1.bin",
-          4096,
-          1495
-        ],
-        [
-          "payload/612/odm_slices/blk_686862_8.bin",
-          32768,
-          8413
-        ],
-        [
-          "payload/612/system_dlkm.img",
-          15294464,
-          13453444
-        ],
-        [
-          "payload/612/vendor_boot_uvoc.img",
-          100663296,
-          8675807
-        ],
-        [
-          "payload/612/vendor_dlkm.img",
-          88477696,
-          20909264
-        ],
-        [
-          "payload/612/vendor_slices/blk_0_1.bin",
-          4096,
-          1188
-        ],
-        [
-          "payload/612/vendor_slices/blk_144116_11.bin",
-          45056,
-          11600
-        ],
-        [
-          "payload/612/vendor_slices/blk_59002_1.bin",
-          4096,
-          1236
-        ],
-        [
-          "payload/checksums.env",
-          1295,
-          588
-        ],
-        [
-          "payload/odm_slices.txt",
-          707,
-          353
-        ],
-        [
-          "payload/preset.env",
-          126,
-          106
-        ],
-        [
-          "payload/vendor_slices.txt",
-          725,
-          355
-        ]
-      ],
-      "mode": "612",
-      "root": "bakasu",
-      "gpu": "uvoc",
-      "label": "Kernel 6.12.119 + BakaSU (35289) + UVOC GPU (1100MHz)"
-    },
-    "Kernel-6.12.119-tarostream-KernelSU-StockGPU.zip": {
-      "file": "Kernel-6.12.119-tarostream-KernelSU-StockGPU.zip",
-      "path": "/run/media/low/Local Disk/Project1/kernel-6.12-bringup/release/variants/Kernel-6.12.119-tarostream-KernelSU-StockGPU.zip",
-      "bytes": 58190853,
-      "sha256": "7b98e071f552e109478a53f32b223c4f289c04be3d4f9f4ada90ed0ef6dd03c5",
-      "entries": [
-        [
-          "META-INF/com/google/android/update-binary",
-          17222,
-          5081
-        ],
-        [
-          "META-INF/com/google/android/updater-script",
-          74,
-          76
-        ],
-        [
-          "OTA_MANIFEST.json",
-          7034,
-          2491
-        ],
-        [
-          "payload/612/boot_ksu.img",
-          100663296,
-          15115168
-        ],
-        [
-          "payload/612/odm_slices/blk_0_1.bin",
-          4096,
-          1295
-        ],
-        [
-          "payload/612/odm_slices/blk_466638_1.bin",
-          4096,
-          1495
-        ],
-        [
-          "payload/612/odm_slices/blk_686862_8.bin",
-          32768,
-          8413
-        ],
-        [
-          "payload/612/system_dlkm.img",
-          15294464,
-          13453444
-        ],
-        [
-          "payload/612/vendor_boot_stock.img",
-          100663296,
-          8676338
-        ],
-        [
-          "payload/612/vendor_dlkm.img",
-          88477696,
-          20909264
-        ],
-        [
-          "payload/612/vendor_slices/blk_0_1.bin",
-          4096,
-          1188
-        ],
-        [
-          "payload/612/vendor_slices/blk_144116_11.bin",
-          45056,
-          11600
-        ],
-        [
-          "payload/612/vendor_slices/blk_59002_1.bin",
-          4096,
-          1236
-        ],
-        [
-          "payload/checksums.env",
-          1295,
-          588
-        ],
-        [
-          "payload/odm_slices.txt",
-          707,
-          353
-        ],
-        [
-          "payload/preset.env",
-          122,
-          94
-        ],
-        [
-          "payload/vendor_slices.txt",
-          725,
-          355
-        ]
-      ],
-      "mode": "612",
-      "root": "kernelsu",
-      "gpu": "stock",
-      "label": "Kernel 6.12.119 + KernelSU (32741) + Stock GPU"
-    },
-    "Kernel-6.12.119-tarostream-KernelSU-UVOC_GPU.zip": {
-      "file": "Kernel-6.12.119-tarostream-KernelSU-UVOC_GPU.zip",
-      "path": "/run/media/low/Local Disk/Project1/kernel-6.12-bringup/release/variants/Kernel-6.12.119-tarostream-KernelSU-UVOC_GPU.zip",
-      "bytes": 58190930,
-      "sha256": "c944be83a2e5728de0c1331a3ab55b5321dc65897d50929f09e7797181bae320",
-      "entries": [
-        [
-          "META-INF/com/google/android/update-binary",
-          17222,
-          5081
-        ],
-        [
-          "META-INF/com/google/android/updater-script",
-          74,
-          76
-        ],
-        [
-          "OTA_MANIFEST.json",
-          7034,
-          2491
-        ],
-        [
-          "payload/612/boot_ksu.img",
-          100663296,
-          15115168
-        ],
-        [
-          "payload/612/dtb_0_uvoc_verified.diff",
-          2986,
-          452
-        ],
-        [
-          "payload/612/odm_slices/blk_0_1.bin",
-          4096,
-          1295
-        ],
-        [
-          "payload/612/odm_slices/blk_466638_1.bin",
-          4096,
-          1495
-        ],
-        [
-          "payload/612/odm_slices/blk_686862_8.bin",
-          32768,
-          8413
-        ],
-        [
-          "payload/612/system_dlkm.img",
-          15294464,
-          13453444
-        ],
-        [
-          "payload/612/vendor_boot_uvoc.img",
-          100663296,
-          8675807
-        ],
-        [
-          "payload/612/vendor_dlkm.img",
-          88477696,
-          20909264
-        ],
-        [
-          "payload/612/vendor_slices/blk_0_1.bin",
-          4096,
-          1188
-        ],
-        [
-          "payload/612/vendor_slices/blk_144116_11.bin",
-          45056,
-          11600
-        ],
-        [
-          "payload/612/vendor_slices/blk_59002_1.bin",
-          4096,
-          1236
-        ],
-        [
-          "payload/checksums.env",
-          1295,
-          588
-        ],
-        [
-          "payload/odm_slices.txt",
-          707,
-          353
-        ],
-        [
-          "payload/preset.env",
-          130,
-          104
-        ],
-        [
-          "payload/vendor_slices.txt",
-          725,
-          355
-        ]
-      ],
-      "mode": "612",
-      "root": "kernelsu",
-      "gpu": "uvoc",
-      "label": "Kernel 6.12.119 + KernelSU (32741) + UVOC GPU (1100MHz)"
-    },
-    "Restore-Kernel-6.6.163-v7.10-Original.zip": {
-      "file": "Restore-Kernel-6.6.163-v7.10-Original.zip",
-      "path": "/run/media/low/Local Disk/Project1/kernel-6.12-bringup/release/variants/Restore-Kernel-6.6.163-v7.10-Original.zip",
-      "bytes": 126639567,
-      "sha256": "7954f9fa4a8964347d4b373358a1a55c03857b91e82c01ec0a2d3cc06c8362f7",
-      "entries": [
-        [
-          "META-INF/com/google/android/update-binary",
-          17222,
-          5081
-        ],
-        [
-          "META-INF/com/google/android/updater-script",
-          74,
-          76
-        ],
-        [
-          "OTA_MANIFEST.json",
-          7034,
-          2491
-        ],
-        [
-          "payload/checksums.env",
-          1295,
-          588
-        ],
-        [
-          "payload/odm_slices.txt",
-          707,
-          353
-        ],
-        [
-          "payload/preset.env",
-          136,
-          113
-        ],
-        [
-          "payload/v710/boot.img",
-          100663296,
-          15912303
-        ],
-        [
-          "payload/v710/odm_slices/blk_0_1.bin",
-          4096,
-          1294
-        ],
-        [
-          "payload/v710/odm_slices/blk_466638_1.bin",
-          4096,
-          1491
-        ],
-        [
-          "payload/v710/odm_slices/blk_686862_8.bin",
-          32768,
-          46
-        ],
-        [
-          "payload/v710/system_dlkm.img",
-          15294464,
-          13104065
-        ],
-        [
-          "payload/v710/vendor_boot_uvoc.img",
-          100663296,
-          32509291
-        ],
-        [
-          "payload/v710/vendor_dlkm.img",
-          88477696,
-          65097153
-        ],
-        [
-          "payload/v710/vendor_slices/blk_0_1.bin",
           4096,
           1189
         ],
         [
-          "payload/v710/vendor_slices/blk_144116_11.bin",
+          "payload/612/vendor_slices/blk_144128_11.bin",
+          45056,
+          11600
+        ],
+        [
+          "payload/612/vendor_slices/blk_59014_1.bin",
+          4096,
+          1234
+        ],
+        [
+          "payload/checksums.env",
+          1285,
+          588
+        ],
+        [
+          "payload/odm_slices.txt",
+          702,
+          349
+        ],
+        [
+          "payload/preset.env",
+          125,
+          103
+        ],
+        [
+          "payload/vendor_slices.txt",
+          720,
+          354
+        ]
+      ],
+      "mode": "612",
+      "root": "bakasu",
+      "gpu": "stock",
+      "label": "Kernel 6.12.119 + BakaSU (35289) + Stock GPU (v8.0)"
+    },
+    "Kernel-6.12.119-tarostream-BakaSU-UVOC_GPU-v8.0.zip": {
+      "file": "Kernel-6.12.119-tarostream-BakaSU-UVOC_GPU-v8.0.zip",
+      "path": "/run/media/low/Local Disk/Project1/kernel-6.12-bringup/release/variants/Kernel-6.12.119-tarostream-BakaSU-UVOC_GPU-v8.0.zip",
+      "bytes": 58204769,
+      "sha256": "0041f1692767abf0aeacf42f1c24a8c27620a41ef5f47cc667b74c51922efbfc",
+      "entries": [
+        [
+          "META-INF/com/google/android/update-binary",
+          17323,
+          5168
+        ],
+        [
+          "META-INF/com/google/android/updater-script",
+          74,
+          76
+        ],
+        [
+          "OTA_MANIFEST.json",
+          8064,
+          2909
+        ],
+        [
+          "payload/612/boot_bakasu.img",
+          100663296,
+          15128580
+        ],
+        [
+          "payload/612/dtb_0_uvoc_verified.diff",
+          2986,
+          452
+        ],
+        [
+          "payload/612/odm_slices/blk_0_1.bin",
+          4096,
+          1289
+        ],
+        [
+          "payload/612/odm_slices/blk_466643_1.bin",
+          4096,
+          1441
+        ],
+        [
+          "payload/612/odm_slices/blk_686867_8.bin",
+          32768,
+          8413
+        ],
+        [
+          "payload/612/system_dlkm.img",
+          15294464,
+          13453444
+        ],
+        [
+          "payload/612/vendor_boot_uvoc.img",
+          100663296,
+          8675783
+        ],
+        [
+          "payload/612/vendor_dlkm.img",
+          88477696,
+          20909262
+        ],
+        [
+          "payload/612/vendor_slices/blk_0_1.bin",
+          4096,
+          1189
+        ],
+        [
+          "payload/612/vendor_slices/blk_144128_11.bin",
+          45056,
+          11600
+        ],
+        [
+          "payload/612/vendor_slices/blk_59014_1.bin",
+          4096,
+          1234
+        ],
+        [
+          "payload/checksums.env",
+          1285,
+          588
+        ],
+        [
+          "payload/odm_slices.txt",
+          702,
+          349
+        ],
+        [
+          "payload/preset.env",
+          132,
+          112
+        ],
+        [
+          "payload/vendor_slices.txt",
+          720,
+          354
+        ]
+      ],
+      "mode": "612",
+      "root": "bakasu",
+      "gpu": "uvoc",
+      "label": "Kernel 6.12.119 + BakaSU (35289) + UVOC GPU (1100MHz, v8.0)"
+    },
+    "Kernel-6.12.119-tarostream-KernelSU-StockGPU-v8.0.zip": {
+      "file": "Kernel-6.12.119-tarostream-KernelSU-StockGPU-v8.0.zip",
+      "path": "/run/media/low/Local Disk/Project1/kernel-6.12-bringup/release/variants/Kernel-6.12.119-tarostream-KernelSU-StockGPU-v8.0.zip",
+      "bytes": 58191277,
+      "sha256": "d1d52c8bbcae46dc163774d1fb52706fb60b16f19218cc6a0d0f2befab1bf91c",
+      "entries": [
+        [
+          "META-INF/com/google/android/update-binary",
+          17323,
+          5168
+        ],
+        [
+          "META-INF/com/google/android/updater-script",
+          74,
+          76
+        ],
+        [
+          "OTA_MANIFEST.json",
+          8064,
+          2909
+        ],
+        [
+          "payload/612/boot_ksu.img",
+          100663296,
+          15115168
+        ],
+        [
+          "payload/612/odm_slices/blk_0_1.bin",
+          4096,
+          1289
+        ],
+        [
+          "payload/612/odm_slices/blk_466643_1.bin",
+          4096,
+          1441
+        ],
+        [
+          "payload/612/odm_slices/blk_686867_8.bin",
+          32768,
+          8413
+        ],
+        [
+          "payload/612/system_dlkm.img",
+          15294464,
+          13453444
+        ],
+        [
+          "payload/612/vendor_boot_stock.img",
+          100663296,
+          8676318
+        ],
+        [
+          "payload/612/vendor_dlkm.img",
+          88477696,
+          20909262
+        ],
+        [
+          "payload/612/vendor_slices/blk_0_1.bin",
+          4096,
+          1189
+        ],
+        [
+          "payload/612/vendor_slices/blk_144128_11.bin",
+          45056,
+          11600
+        ],
+        [
+          "payload/612/vendor_slices/blk_59014_1.bin",
+          4096,
+          1234
+        ],
+        [
+          "payload/checksums.env",
+          1285,
+          588
+        ],
+        [
+          "payload/odm_slices.txt",
+          702,
+          349
+        ],
+        [
+          "payload/preset.env",
+          129,
+          101
+        ],
+        [
+          "payload/vendor_slices.txt",
+          720,
+          354
+        ]
+      ],
+      "mode": "612",
+      "root": "kernelsu",
+      "gpu": "stock",
+      "label": "Kernel 6.12.119 + KernelSU (32741) + Stock GPU (v8.0)"
+    },
+    "Kernel-6.12.119-tarostream-KernelSU-UVOC_GPU-v8.0.zip": {
+      "file": "Kernel-6.12.119-tarostream-KernelSU-UVOC_GPU-v8.0.zip",
+      "path": "/run/media/low/Local Disk/Project1/kernel-6.12-bringup/release/variants/Kernel-6.12.119-tarostream-KernelSU-UVOC_GPU-v8.0.zip",
+      "bytes": 58191349,
+      "sha256": "1d308c5d7c2de2cbe3dfdb81f8fae2e304c98b0cc26d448ca46b902ab92c93c6",
+      "entries": [
+        [
+          "META-INF/com/google/android/update-binary",
+          17323,
+          5168
+        ],
+        [
+          "META-INF/com/google/android/updater-script",
+          74,
+          76
+        ],
+        [
+          "OTA_MANIFEST.json",
+          8064,
+          2909
+        ],
+        [
+          "payload/612/boot_ksu.img",
+          100663296,
+          15115168
+        ],
+        [
+          "payload/612/dtb_0_uvoc_verified.diff",
+          2986,
+          452
+        ],
+        [
+          "payload/612/odm_slices/blk_0_1.bin",
+          4096,
+          1289
+        ],
+        [
+          "payload/612/odm_slices/blk_466643_1.bin",
+          4096,
+          1441
+        ],
+        [
+          "payload/612/odm_slices/blk_686867_8.bin",
+          32768,
+          8413
+        ],
+        [
+          "payload/612/system_dlkm.img",
+          15294464,
+          13453444
+        ],
+        [
+          "payload/612/vendor_boot_uvoc.img",
+          100663296,
+          8675783
+        ],
+        [
+          "payload/612/vendor_dlkm.img",
+          88477696,
+          20909262
+        ],
+        [
+          "payload/612/vendor_slices/blk_0_1.bin",
+          4096,
+          1189
+        ],
+        [
+          "payload/612/vendor_slices/blk_144128_11.bin",
+          45056,
+          11600
+        ],
+        [
+          "payload/612/vendor_slices/blk_59014_1.bin",
+          4096,
+          1234
+        ],
+        [
+          "payload/checksums.env",
+          1285,
+          588
+        ],
+        [
+          "payload/odm_slices.txt",
+          702,
+          349
+        ],
+        [
+          "payload/preset.env",
+          136,
+          110
+        ],
+        [
+          "payload/vendor_slices.txt",
+          720,
+          354
+        ]
+      ],
+      "mode": "612",
+      "root": "kernelsu",
+      "gpu": "uvoc",
+      "label": "Kernel 6.12.119 + KernelSU (32741) + UVOC GPU (1100MHz, v8.0)"
+    },
+    "Restore-Kernel-6.6.163-v8.0-Original.zip": {
+      "file": "Restore-Kernel-6.6.163-v8.0-Original.zip",
+      "path": "/run/media/low/Local Disk/Project1/kernel-6.12-bringup/release/variants/Restore-Kernel-6.6.163-v8.0-Original.zip",
+      "bytes": 126639984,
+      "sha256": "81802680ecbefbf06c33e2fd9b56ec57b6b33296e836339793a4d6c8e92e0067",
+      "entries": [
+        [
+          "META-INF/com/google/android/update-binary",
+          17323,
+          5168
+        ],
+        [
+          "META-INF/com/google/android/updater-script",
+          74,
+          76
+        ],
+        [
+          "OTA_MANIFEST.json",
+          8064,
+          2909
+        ],
+        [
+          "payload/checksums.env",
+          1285,
+          588
+        ],
+        [
+          "payload/odm_slices.txt",
+          702,
+          349
+        ],
+        [
+          "payload/preset.env",
+          133,
+          111
+        ],
+        [
+          "payload/v80/boot.img",
+          100663296,
+          15912303
+        ],
+        [
+          "payload/v80/odm_slices/blk_0_1.bin",
+          4096,
+          1289
+        ],
+        [
+          "payload/v80/odm_slices/blk_466643_1.bin",
+          4096,
+          1438
+        ],
+        [
+          "payload/v80/odm_slices/blk_686867_8.bin",
+          32768,
+          46
+        ],
+        [
+          "payload/v80/system_dlkm.img",
+          15294464,
+          13104065
+        ],
+        [
+          "payload/v80/vendor_boot_uvoc.img",
+          100663296,
+          32509291
+        ],
+        [
+          "payload/v80/vendor_dlkm.img",
+          88477696,
+          65097153
+        ],
+        [
+          "payload/v80/vendor_slices/blk_0_1.bin",
+          4096,
+          1188
+        ],
+        [
+          "payload/v80/vendor_slices/blk_144128_11.bin",
           45056,
           61
         ],
         [
-          "payload/v710/vendor_slices/blk_59002_1.bin",
+          "payload/v80/vendor_slices/blk_59014_1.bin",
           4096,
-          1233
+          1231
         ],
         [
           "payload/vendor_slices.txt",
-          725,
-          355
+          720,
+          354
         ]
       ],
-      "mode": "v710",
-      "root": "v710-orig",
+      "mode": "v80",
+      "root": "v80-orig",
       "gpu": "uvoc",
-      "label": "Restore Original ColorOS 17 v7.10 Kernel 6.6.163 (UVOC GPU)"
+      "label": "Restore Original ColorOS 17 v8.0 Kernel 6.6.163 (UVOC GPU)"
     }
   }
 }

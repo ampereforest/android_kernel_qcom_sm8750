@@ -1,0 +1,290 @@
+{
+  "rom_baseline": "ColorOS 17 V6 Port MOD v8.0 (PLZ110_11.C.17_1180_202611291330)",
+  "interactive_zip": "/run/media/low/Local Disk/Project1/kernel-6.12-bringup/release/ColorOS17-V6-v8.0-Kernel-6.12.119-tarostream.zip",
+  "keycheck_elf64_aarch64_verified": true,
+  "high_fd_tested": 23,
+  "scenarios_passed": 11,
+  "scenarios_total": 11,
+  "all_passed": true,
+  "results": [
+    {
+      "scenario": "v4_interactive_bakasu_stock",
+      "zip": "ColorOS17-V6-v8.0-Kernel-6.12.119-tarostream.zip",
+      "zero_prompt": false,
+      "keycheck_rc_sequence": [
+        42,
+        42,
+        42
+      ],
+      "progress_steps": [
+        0.02,
+        0.05,
+        0.1,
+        0.15,
+        0.2,
+        0.25,
+        0.35,
+        0.45,
+        0.6,
+        0.78,
+        0.9,
+        0.98,
+        1.0
+      ],
+      "high_fd_pipe_eof_clean": true,
+      "all_6_partitions_bit_exact": true,
+      "erofs_fsck_verified": true
+    },
+    {
+      "scenario": "v4_interactive_bakasu_uvoc",
+      "zip": "ColorOS17-V6-v8.0-Kernel-6.12.119-tarostream.zip",
+      "zero_prompt": false,
+      "keycheck_rc_sequence": [
+        42,
+        42,
+        1
+      ],
+      "progress_steps": [
+        0.02,
+        0.05,
+        0.1,
+        0.15,
+        0.2,
+        0.25,
+        0.35,
+        0.45,
+        0.6,
+        0.78,
+        0.9,
+        0.98,
+        1.0
+      ],
+      "high_fd_pipe_eof_clean": true,
+      "all_6_partitions_bit_exact": true,
+      "erofs_fsck_verified": false
+    },
+    {
+      "scenario": "v4_interactive_kernelsu_stock",
+      "zip": "ColorOS17-V6-v8.0-Kernel-6.12.119-tarostream.zip",
+      "zero_prompt": false,
+      "keycheck_rc_sequence": [
+        42,
+        43,
+        42
+      ],
+      "progress_steps": [
+        0.02,
+        0.05,
+        0.1,
+        0.15,
+        0.2,
+        0.25,
+        0.35,
+        0.45,
+        0.6,
+        0.78,
+        0.9,
+        0.98,
+        1.0
+      ],
+      "high_fd_pipe_eof_clean": true,
+      "all_6_partitions_bit_exact": true,
+      "erofs_fsck_verified": false
+    },
+    {
+      "scenario": "v4_interactive_kernelsu_uvoc",
+      "zip": "ColorOS17-V6-v8.0-Kernel-6.12.119-tarostream.zip",
+      "zero_prompt": false,
+      "keycheck_rc_sequence": [
+        42,
+        43,
+        43
+      ],
+      "progress_steps": [
+        0.02,
+        0.05,
+        0.1,
+        0.15,
+        0.2,
+        0.25,
+        0.35,
+        0.45,
+        0.6,
+        0.78,
+        0.9,
+        0.98,
+        1.0
+      ],
+      "high_fd_pipe_eof_clean": true,
+      "all_6_partitions_bit_exact": true,
+      "erofs_fsck_verified": true
+    },
+    {
+      "scenario": "v4_interactive_restore_v80_uvoc",
+      "zip": "ColorOS17-V6-v8.0-Kernel-6.12.119-tarostream.zip",
+      "zero_prompt": false,
+      "keycheck_rc_sequence": [
+        43,
+        43
+      ],
+      "progress_steps": [
+        0.02,
+        0.05,
+        0.1,
+        0.2,
+        0.25,
+        0.35,
+        0.45,
+        0.6,
+        0.78,
+        0.9,
+        0.98,
+        1.0
+      ],
+      "high_fd_pipe_eof_clean": true,
+      "all_6_partitions_bit_exact": true,
+      "erofs_fsck_verified": true
+    },
+    {
+      "scenario": "v4_interactive_restore_v80_stock",
+      "zip": "ColorOS17-V6-v8.0-Kernel-6.12.119-tarostream.zip",
+      "zero_prompt": false,
+      "keycheck_rc_sequence": [
+        43,
+        42
+      ],
+      "progress_steps": [
+        0.02,
+        0.05,
+        0.1,
+        0.2,
+        0.25,
+        0.35,
+        0.45,
+        0.6,
+        0.78,
+        0.9,
+        0.98,
+        1.0
+      ],
+      "high_fd_pipe_eof_clean": true,
+      "all_6_partitions_bit_exact": true,
+      "erofs_fsck_verified": false
+    },
+    {
+      "scenario": "standalone_bakasu_stock_v80",
+      "zip": "Kernel-6.12.119-tarostream-BakaSU-StockGPU-v8.0.zip",
+      "zero_prompt": true,
+      "keycheck_rc_sequence": null,
+      "progress_steps": [
+        0.02,
+        0.05,
+        0.15,
+        0.2,
+        0.25,
+        0.35,
+        0.45,
+        0.6,
+        0.78,
+        0.9,
+        0.98,
+        1.0
+      ],
+      "high_fd_pipe_eof_clean": true,
+      "all_6_partitions_bit_exact": true,
+      "erofs_fsck_verified": false
+    },
+    {
+      "scenario": "standalone_bakasu_uvoc_v80",
+      "zip": "Kernel-6.12.119-tarostream-BakaSU-UVOC_GPU-v8.0.zip",
+      "zero_prompt": true,
+      "keycheck_rc_sequence": null,
+      "progress_steps": [
+        0.02,
+        0.05,
+        0.15,
+        0.2,
+        0.25,
+        0.35,
+        0.45,
+        0.6,
+        0.78,
+        0.9,
+        0.98,
+        1.0
+      ],
+      "high_fd_pipe_eof_clean": true,
+      "all_6_partitions_bit_exact": true,
+      "erofs_fsck_verified": false
+    },
+    {
+      "scenario": "standalone_kernelsu_stock_v80",
+      "zip": "Kernel-6.12.119-tarostream-KernelSU-StockGPU-v8.0.zip",
+      "zero_prompt": true,
+      "keycheck_rc_sequence": null,
+      "progress_steps": [
+        0.02,
+        0.05,
+        0.15,
+        0.2,
+        0.25,
+        0.35,
+        0.45,
+        0.6,
+        0.78,
+        0.9,
+        0.98,
+        1.0
+      ],
+      "high_fd_pipe_eof_clean": true,
+      "all_6_partitions_bit_exact": true,
+      "erofs_fsck_verified": false
+    },
+    {
+      "scenario": "standalone_kernelsu_uvoc_v80",
+      "zip": "Kernel-6.12.119-tarostream-KernelSU-UVOC_GPU-v8.0.zip",
+      "zero_prompt": true,
+      "keycheck_rc_sequence": null,
+      "progress_steps": [
+        0.02,
+        0.05,
+        0.15,
+        0.2,
+        0.25,
+        0.35,
+        0.45,
+        0.6,
+        0.78,
+        0.9,
+        0.98,
+        1.0
+      ],
+      "high_fd_pipe_eof_clean": true,
+      "all_6_partitions_bit_exact": true,
+      "erofs_fsck_verified": true
+    },
+    {
+      "scenario": "standalone_restore_v80_orig",
+      "zip": "Restore-Kernel-6.6.163-v8.0-Original.zip",
+      "zero_prompt": true,
+      "keycheck_rc_sequence": null,
+      "progress_steps": [
+        0.02,
+        0.05,
+        0.15,
+        0.2,
+        0.25,
+        0.35,
+        0.45,
+        0.6,
+        0.78,
+        0.9,
+        0.98,
+        1.0
+      ],
+      "high_fd_pipe_eof_clean": true,
+      "all_6_partitions_bit_exact": true,
+      "erofs_fsck_verified": true
+    }
+  ]
+}
