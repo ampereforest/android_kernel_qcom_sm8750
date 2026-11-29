@@ -656,16 +656,19 @@ jobs:
             cp -a "$KSU_DIR/uapi" drivers/kernelsu/include/uapi
           fi
 
-          # Pin exact KSU_VERSION into drivers/kernelsu/Kbuild fallback so it never falls back to 16
+          # Fix Linux 6.12 O=out_gki Kbuild $(src) already containing $(srctree)/ AND pin exact KSU_VERSION
           KSU_VERSION="$KSU_VERSION" python3 - <<'PY'
           import os
           p = "drivers/kernelsu/Kbuild"
           ver = os.environ["KSU_VERSION"]
           s = open(p).read()
-          old = "ccflags-y += -DKSU_VERSION=16"
-          new = f"KSU_VERSION ?= {ver}\nccflags-y += -DKSU_VERSION=$(KSU_VERSION)"
-          assert old in s, "Expected -DKSU_VERSION=16 fallback in Kbuild"
-          s = s.replace(old, new, 1)
+          old_dir = "KSU_KERNEL_DIR := $(srctree)/$(src)"
+          assert old_dir in s, "Expected KSU_KERNEL_DIR := $(srctree)/$(src) in Kbuild"
+          s = s.replace(old_dir, "KSU_KERNEL_DIR := $(abspath $(src))", 1)
+          old_ver = "ccflags-y += -DKSU_VERSION=16"
+          new_ver = f"KSU_VERSION ?= {ver}\nccflags-y += -DKSU_VERSION=$(KSU_VERSION)"
+          assert old_ver in s, "Expected -DKSU_VERSION=16 fallback in Kbuild"
+          s = s.replace(old_ver, new_ver, 1)
           open(p, "w").write(s)
           PY
 
@@ -738,6 +741,9 @@ jobs:
           make "${MAKE_ARGS[@]}" olddefconfig
 
           make -j"$(nproc)" "${MAKE_ARGS[@]}" headers_install
+          # Fail-fast verify drivers/kernelsu/ compiles cleanly on 6.12 before full vmlinux build
+          make -j"$(nproc)" "${MAKE_ARGS[@]}" prepare
+          make -j"$(nproc)" "${MAKE_ARGS[@]}" drivers/kernelsu/ 2>&1 | tee dist/logs/stage1_ksu_fastcheck.log
           make -j"$(nproc)" "${MAKE_ARGS[@]}" Image modules 2>&1 | tee dist/logs/stage1_gki_ksu.log
 
           cp out_gki/arch/arm64/boot/Image dist/boot/Image
