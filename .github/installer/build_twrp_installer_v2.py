@@ -1,17 +1,18 @@
 #!/usr/bin/env python3
 """
-Phase 4 v2 — Self-Contained Interactive TWRP Recovery Installer & Full 6.6.163 (v7.10) Restorer
+Phase 4 v3 — Universal Static AArch64 `keycheck` Interactive TWRP Installer
+             + 5 Standalone Zero-Prompt Instant-Flash Variant ZIPs
 for Xiaomi 15 (dada / SM8750 speed_bin=232) ColorOS 17 V6 Port MOD v7.10.
 
-Key guarantees:
-  - ZERO AOSP updater / dynamic_partitions_op_list deadlocks (self-contained POSIX sh update-binary).
-  - ZERO super partition resizes: 6.12.119 system_dlkm compressed with -zlz4hc,12 -C 65536 -Efragments,dedupe
-    (13.95 MiB <= 14.59 MiB v7.10 slot) & vendor_dlkm (29.52 MiB <= 84.38 MiB v7.10 slot).
-  - Dual Root variants: BakaSU (35289, Image-bakasu) + KernelSU (32741, Image-ksu) with 100% KMI parity.
-  - Dual GPU profiles: Stock OPP (vendor_boot_stock) + Undervolt/OC 1100 MHz TURBO (vendor_boot_uvoc).
-  - Surgical 3-slice EROFS updates for vendor (52 KiB) & odm (40 KiB) with bit-exact forward & reverse slices.
-  - Full bit-exact restoration back to original ColorOS 17 V6 v7.10 (6.6.163-4k-tarostream) across ALL 6 partitions.
-  - 100% READ-ONLY access to canonical Xiaomi15_ColorOS17_V6/images/* and gpu-uvoc/*.
+Outputs:
+  1. Interactive All-In-One ZIP (with static AArch64 `keycheck` ELF):
+       release/ColorOS17-V6-v7.10-Kernel-6.12.119-tarostream.zip
+  2. 5 Zero-Prompt Instant-Flash Standalone Variant ZIPs (release/variants/):
+       - Kernel-6.12.119-tarostream-BakaSU-StockGPU.zip
+       - Kernel-6.12.119-tarostream-BakaSU-UVOC_GPU.zip
+       - Kernel-6.12.119-tarostream-KernelSU-StockGPU.zip
+       - Kernel-6.12.119-tarostream-KernelSU-UVOC_GPU.zip
+       - Restore-Kernel-6.6.163-v7.10-Original.zip
 """
 import argparse
 import hashlib
@@ -26,10 +27,10 @@ BASE = Path("/run/media/low/Local Disk/Project1/kernel-6.12-bringup")
 ROM_IMAGES = Path("/run/media/low/Local Disk/Project1/Xiaomi15_ColorOS17_V6/images")
 GPU_UVOC_DIR = Path("/run/media/low/Local Disk/Project1/gpu-uvoc")
 MAGISKBOOT = BASE / "tools/bin/magiskboot"
+KEYCHECK_BIN = BASE / "tools/bin/keycheck"
 UPDATE_BINARY_SRC = BASE / "scripts/twrp_update_binary.sh"
 
 sys.path.insert(0, str(BASE / "scripts"))
-import apply_uvoc_dtb
 import build_phase4_ota as p4
 
 KVER = "6.12.119-4k-tarostream"
@@ -166,7 +167,6 @@ def build_zero_resize_dlkm(part_key: str, artifacts: Path, work_dir: Path, out_6
                 p4.set_android_file_attrs(f, selinux_ctx, is_dir=f.is_dir())
             mod_stats = {"installed_612_ko": len(sys_kos), "modules_load_count": len(load_rels)}
 
-            # ZERO-RESIZE EROFS packing: -zlz4hc,12 -C 65536 -Efragments,dedupe fits <= 14.59 MiB slot!
             p4.run([
                 "mkfs.erofs",
                 "-zlz4hc,12",
@@ -240,7 +240,6 @@ def build_zero_resize_dlkm(part_key: str, artifacts: Path, work_dir: Path, out_6
     shutil.copyfile(raw_new, out_612)
     zero_pad_to_exact(out_612, slot_bytes)
 
-    # Full decompression verify + mounted SELinux xattr verify on padded image
     p4.run(["fsck.erofs", "--extract", str(out_612)])
     xattrs = {}
     p4.run(["mount", "-o", "ro,loop", str(out_612), str(ver_mnt)])
@@ -273,7 +272,7 @@ def build_zero_resize_dlkm(part_key: str, artifacts: Path, work_dir: Path, out_6
 
 
 def build_surgical_slices(part_key: str, artifacts: Path, work_dir: Path, payload_dir: Path) -> dict:
-    _, _, num_sec, selinux_ctx = p4.SUPER_PARTITIONS[part_key]
+    _, _, num_sec, _ = p4.SUPER_PARTITIONS[part_key]
     slot_bytes = num_sec * 512
     pdir = work_dir / f"surg_{part_key}"
     if pdir.exists():
@@ -302,7 +301,6 @@ def build_surgical_slices(part_key: str, artifacts: Path, work_dir: Path, payloa
     print(f"\n=== [{part_key}] Extracting v7.10 baseline & building surgical slices ({slot_bytes/(1<<20):.1f} MiB) ===", flush=True)
     p4.extract_super_partition(part_key, src_img)
 
-    # Record baseline XML hashes before surgical update
     p4.run(["mount", "-o", "ro,loop", str(src_img), str(ro_mnt)])
     try:
         before_xml = {}
@@ -314,7 +312,6 @@ def build_surgical_slices(part_key: str, artifacts: Path, work_dir: Path, payloa
 
     s_info = p4.surgical_erofs_replace_file(src_img, new_img, target_rel, src_ko)
 
-    # Full fsck.erofs --extract + Linux EROFS mount SHA-256 readback + XML + SELinux verify
     p4.run(["fsck.erofs", "--extract", str(new_img)])
     xattrs = {}
     p4.run(["mount", "-o", "ro,loop", str(new_img), str(ver_mnt)])
@@ -333,7 +330,6 @@ def build_surgical_slices(part_key: str, artifacts: Path, work_dir: Path, payloa
     finally:
         p4.run(["umount", str(ver_mnt)], check=False)
 
-    # Identify exact changed 4K block ranges (only 3 tiny ranges: superblock, inode block, appended extents!)
     ino_blk = (s_info["nid"] * 32) // 4096
     slice_specs = [
         (0, 1),
@@ -341,17 +337,12 @@ def build_surgical_slices(part_key: str, artifacts: Path, work_dir: Path, payloa
         (s_info["appended_blocks_start"], s_info["appended_blocks_count"]),
     ]
 
-    # Verify NO OTHER block anywhere in the entire multi-GB image changed!
-    changed_ranges = set()
-    for off, cnt in slice_specs:
-        changed_ranges.update(range(off, off + cnt))
-
     dir_v710 = payload_dir / f"v710/{part_key}_slices"
     dir_612 = payload_dir / f"612/{part_key}_slices"
     dir_v710.mkdir(parents=True, exist_ok=True)
     dir_612.mkdir(parents=True, exist_ok=True)
 
-    slice_lines = [f"# blk_off blk_cnt sha256_v710 sha256_612 entry_v710 entry_612"]
+    slice_lines = ["# blk_off blk_cnt sha256_v710 sha256_612 entry_v710 entry_612"]
     slices_meta = []
     for off, cnt in slice_specs:
         b_v710 = read_blocks(src_img, off, cnt)
@@ -389,27 +380,54 @@ def build_surgical_slices(part_key: str, artifacts: Path, work_dir: Path, payloa
     return info
 
 
+def write_zip_from_entries(out_zip: Path, file_map: dict[str, Path | bytes]) -> dict:
+    out_zip.parent.mkdir(parents=True, exist_ok=True)
+    with zipfile.ZipFile(out_zip, "w", compression=zipfile.ZIP_DEFLATED, compresslevel=6, allowZip64=True) as zf:
+        for rel in sorted(file_map):
+            src = file_map[rel]
+            zi = zipfile.ZipInfo(rel, date_time=(2026, 11, 29, 14, 0, 0))
+            zi.compress_type = zipfile.ZIP_DEFLATED
+            is_exec = rel.endswith("update-binary") or rel.endswith("keycheck")
+            zi.external_attr = (0o100755 if is_exec else 0o100644) << 16
+            if isinstance(src, Path):
+                with src.open("rb") as fh:
+                    zf.writestr(zi, fh.read())
+            else:
+                zf.writestr(zi, src)
+    with zipfile.ZipFile(out_zip, "r") as zf:
+        bad = zf.testzip()
+        assert bad is None, f"Corrupt ZIP entry in {out_zip}: {bad}"
+        entries = [(zi.filename, zi.file_size, zi.compress_size) for zi in zf.infolist()]
+    sha = p4.sha256_file(out_zip)
+    sz = out_zip.stat().st_size
+    print(f"[ZIP OK] {out_zip.name}: {sz/(1<<20):.2f} MiB ({len(entries)} entries), sha256={sha}", flush=True)
+    return {"file": out_zip.name, "path": str(out_zip), "bytes": sz, "sha256": sha, "entries": entries}
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--artifacts-bakasu", required=True, type=Path)
     ap.add_argument("--image-ksu", required=True, type=Path)
+    ap.add_argument("--keycheck", type=Path, default=KEYCHECK_BIN)
     ap.add_argument("--work-dir", required=True, type=Path)
     ap.add_argument("--out-zip", required=True, type=Path)
+    ap.add_argument("--variants-dir", required=True, type=Path)
     args = ap.parse_args()
 
+    assert args.keycheck.exists(), f"Static ARM64 keycheck binary missing: {args.keycheck}"
     work_dir = args.work_dir.resolve()
     stage = work_dir / "zip_stage"
     if stage.exists():
         shutil.rmtree(stage)
     payload_612 = stage / "payload/612"
     payload_v710 = stage / "payload/v710"
+    payload_bin = stage / "payload/bin"
     meta_dir = stage / "META-INF/com/google/android"
-    for d in (payload_612, payload_v710, meta_dir):
+    for d in (payload_612, payload_v710, payload_bin, meta_dir):
         d.mkdir(parents=True)
-    args.out_zip.parent.mkdir(parents=True, exist_ok=True)
 
     ko_pool = p4.collect_built_ko_pool(args.artifacts_bakasu)
-    print(f"[TWRP-V2] Loaded {len(ko_pool)//2} unique 6.12.119 .ko modules", flush=True)
+    print(f"[TWRP-V3] Loaded {len(ko_pool)//2} unique 6.12.119 .ko modules + static ARM64 keycheck ({args.keycheck.stat().st_size} B)", flush=True)
 
     # 1. Repack dual 6.12.119 boot images (BakaSU 35289 + KernelSU 32741)
     img_bakasu = args.artifacts_bakasu / "boot/Image-bakasu"
@@ -421,14 +439,11 @@ def main():
     # 2. Build 6.12.119 vendor_boot_stock.img & vendor_boot_uvoc.img
     vb_612 = p4.build_vendor_boot_imgs(args.artifacts_bakasu, work_dir, payload_612, ko_pool)
 
-    # 3. Copy exact read-only v7.10 original boot & vendor_boot_{stock,uvoc} for restoration
-    v710_boot_src = ROM_IMAGES / "boot.img"
-    v710_vb_stock_src = ROM_IMAGES / "vendor_boot_stock.img"
-    v710_vb_uvoc_src = ROM_IMAGES / "vendor_boot_uvoc.img"
+    # 3. Copy exact read-only v7.10 original boot & vendor_boot_{stock,uvoc}
     for src, name in (
-        (v710_boot_src, "boot.img"),
-        (v710_vb_stock_src, "vendor_boot_stock.img"),
-        (v710_vb_uvoc_src, "vendor_boot_uvoc.img"),
+        (ROM_IMAGES / "boot.img", "boot.img"),
+        (ROM_IMAGES / "vendor_boot_stock.img", "vendor_boot_stock.img"),
+        (ROM_IMAGES / "vendor_boot_uvoc.img", "vendor_boot_uvoc.img"),
     ):
         assert src.exists(), f"Missing v7.10 original {src}"
         shutil.copy2(src, payload_v710 / name)
@@ -451,7 +466,7 @@ def main():
     vendor_info = build_surgical_slices("vendor", args.artifacts_bakasu, work_dir, stage / "payload")
     odm_info = build_surgical_slices("odm", args.artifacts_bakasu, work_dir, stage / "payload")
 
-    # 6. Emit checksums.env sourced by update-binary for on-device cryptographic verification
+    # 6. Emit checksums.env, keycheck, update-binary, dummy updater-script
     env_lines = [
         f'SHA_612_BOOT_BAKASU="{boot_bakasu["sha256"]}"',
         f'SHA_612_BOOT_BAKASU_BYTES={boot_bakasu["size"]}',
@@ -477,18 +492,22 @@ def main():
         f'SHA_V710_VDLKM_BYTES={vdlkm_info["slot_bytes"]}',
     ]
     (stage / "payload/checksums.env").write_text("\n".join(env_lines) + "\n")
-
-    # 7. Install self-contained POSIX sh update-binary + AnyKernel3-style dummy updater-script
+    shutil.copy2(args.keycheck, payload_bin / "keycheck")
+    os.chmod(payload_bin / "keycheck", 0o755)
     shutil.copy2(UPDATE_BINARY_SRC, meta_dir / "update-binary")
     os.chmod(meta_dir / "update-binary", 0o755)
     (meta_dir / "updater-script").write_text("# Dummy file; real installer is META-INF/com/google/android/update-binary\n")
 
     manifest = {
-        "installer_version": "v2-twrp-interactive-dual-root-restore",
+        "installer_version": "v3-twrp-keycheck-and-standalone-variants",
         "kernel_release": KVER,
         "device": "dada",
         "rom_baseline": "ColorOS 17 V6 Port MOD v7.10 (PLZ110_11.C.17_1170_202611272230)",
         "zero_super_resize": True,
+        "keycheck_aarch64_static": {
+            "bytes": args.keycheck.stat().st_size,
+            "sha256": p4.sha256_file(args.keycheck),
+        },
         "root_variants": {
             "bakasu": {"ksu_version": 35289, "commit": "99ff0a27ca54", "boot": boot_bakasu},
             "kernelsu": {"ksu_version": 32741, "commit": "339c2ac700e7", "boot": boot_ksu},
@@ -508,35 +527,117 @@ def main():
     }
     (stage / "OTA_MANIFEST.json").write_text(json.dumps(manifest, indent=2))
 
-    print(f"\n=== Packaging {args.out_zip} (DEFLATE level 6) ===", flush=True)
-    with zipfile.ZipFile(args.out_zip, "w", compression=zipfile.ZIP_DEFLATED, compresslevel=6, allowZip64=True) as zf:
-        for p in sorted(stage.rglob("*")):
-            if p.is_dir():
-                continue
-            rel = str(p.relative_to(stage))
-            zi = zipfile.ZipInfo(rel, date_time=(2026, 11, 29, 12, 0, 0))
-            zi.compress_type = zipfile.ZIP_DEFLATED
-            zi.external_attr = (0o100755 if rel.endswith("update-binary") else 0o100644) << 16
-            with p.open("rb") as fh:
-                zf.writestr(zi, fh.read())
+    # 7. Package Interactive v3 All-In-One ZIP (contains keycheck + all 6.12 & v7.10 payloads)
+    print(f"\n=== Packaging Interactive v3 All-In-One ZIP ===", flush=True)
+    all_entries = {str(p.relative_to(stage)): p for p in sorted(stage.rglob("*")) if p.is_file()}
+    main_zip_info = write_zip_from_entries(args.out_zip, all_entries)
+    manifest["zip_path"] = main_zip_info["path"]
+    manifest["zip_bytes"] = main_zip_info["bytes"]
+    manifest["zip_sha256"] = main_zip_info["sha256"]
+    manifest["zip_entries"] = main_zip_info["entries"]
 
-    # Verify ZIP integrity cleanly
-    with zipfile.ZipFile(args.out_zip, "r") as zf:
-        bad = zf.testzip()
-        assert bad is None, f"Corrupt ZIP entry: {bad}"
-        entries = [(zi.filename, zi.file_size, zi.compress_size) for zi in zf.infolist()]
+    # 8. Package 5 Standalone Zero-Prompt Instant-Flash Variant ZIPs
+    print(f"\n=== Packaging 5 Standalone Zero-Prompt Variant ZIPs ===", flush=True)
+    base_common = {
+        "META-INF/com/google/android/update-binary": meta_dir / "update-binary",
+        "META-INF/com/google/android/updater-script": meta_dir / "updater-script",
+        "payload/checksums.env": stage / "payload/checksums.env",
+        "payload/vendor_slices.txt": stage / "payload/vendor_slices.txt",
+        "payload/odm_slices.txt": stage / "payload/odm_slices.txt",
+        "OTA_MANIFEST.json": stage / "OTA_MANIFEST.json",
+    }
+    slices_612 = {
+        str(p.relative_to(stage)): p
+        for d in (payload_612 / "vendor_slices", payload_612 / "odm_slices")
+        for p in sorted(d.glob("*.bin"))
+    }
+    slices_v710 = {
+        str(p.relative_to(stage)): p
+        for d in (payload_v710 / "vendor_slices", payload_v710 / "odm_slices")
+        for p in sorted(d.glob("*.bin"))
+    }
 
-    zip_sha = p4.sha256_file(args.out_zip)
-    manifest["zip_path"] = str(args.out_zip)
-    manifest["zip_bytes"] = args.out_zip.stat().st_size
-    manifest["zip_sha256"] = zip_sha
-    manifest["zip_entries"] = entries
+    variant_specs = [
+        (
+            "Kernel-6.12.119-tarostream-BakaSU-StockGPU.zip",
+            "612", "bakasu", "stock", "Kernel 6.12.119 + BakaSU (35289) + Stock GPU",
+            {
+                "payload/612/boot_bakasu.img": payload_612 / "boot_bakasu.img",
+                "payload/612/vendor_boot_stock.img": payload_612 / "vendor_boot_stock.img",
+                "payload/612/system_dlkm.img": payload_612 / "system_dlkm.img",
+                "payload/612/vendor_dlkm.img": payload_612 / "vendor_dlkm.img",
+                **slices_612,
+            },
+        ),
+        (
+            "Kernel-6.12.119-tarostream-BakaSU-UVOC_GPU.zip",
+            "612", "bakasu", "uvoc", "Kernel 6.12.119 + BakaSU (35289) + UVOC GPU (1100MHz)",
+            {
+                "payload/612/boot_bakasu.img": payload_612 / "boot_bakasu.img",
+                "payload/612/vendor_boot_uvoc.img": payload_612 / "vendor_boot_uvoc.img",
+                "payload/612/system_dlkm.img": payload_612 / "system_dlkm.img",
+                "payload/612/vendor_dlkm.img": payload_612 / "vendor_dlkm.img",
+                "payload/612/dtb_0_uvoc_verified.diff": payload_612 / "dtb_0_uvoc_verified.diff",
+                **slices_612,
+            },
+        ),
+        (
+            "Kernel-6.12.119-tarostream-KernelSU-StockGPU.zip",
+            "612", "kernelsu", "stock", "Kernel 6.12.119 + KernelSU (32741) + Stock GPU",
+            {
+                "payload/612/boot_ksu.img": payload_612 / "boot_ksu.img",
+                "payload/612/vendor_boot_stock.img": payload_612 / "vendor_boot_stock.img",
+                "payload/612/system_dlkm.img": payload_612 / "system_dlkm.img",
+                "payload/612/vendor_dlkm.img": payload_612 / "vendor_dlkm.img",
+                **slices_612,
+            },
+        ),
+        (
+            "Kernel-6.12.119-tarostream-KernelSU-UVOC_GPU.zip",
+            "612", "kernelsu", "uvoc", "Kernel 6.12.119 + KernelSU (32741) + UVOC GPU (1100MHz)",
+            {
+                "payload/612/boot_ksu.img": payload_612 / "boot_ksu.img",
+                "payload/612/vendor_boot_uvoc.img": payload_612 / "vendor_boot_uvoc.img",
+                "payload/612/system_dlkm.img": payload_612 / "system_dlkm.img",
+                "payload/612/vendor_dlkm.img": payload_612 / "vendor_dlkm.img",
+                "payload/612/dtb_0_uvoc_verified.diff": payload_612 / "dtb_0_uvoc_verified.diff",
+                **slices_612,
+            },
+        ),
+        (
+            "Restore-Kernel-6.6.163-v7.10-Original.zip",
+            "v710", "v710-orig", "uvoc", "Restore Original ColorOS 17 v7.10 Kernel 6.6.163 (UVOC GPU)",
+            {
+                "payload/v710/boot.img": payload_v710 / "boot.img",
+                "payload/v710/vendor_boot_uvoc.img": payload_v710 / "vendor_boot_uvoc.img",
+                "payload/v710/system_dlkm.img": payload_v710 / "system_dlkm.img",
+                "payload/v710/vendor_dlkm.img": payload_v710 / "vendor_dlkm.img",
+                **slices_v710,
+            },
+        ),
+    ]
 
+    variants_manifest = {}
+    for fname, mode, root_c, gpu_c, label, files in variant_specs:
+        preset_env = (
+            f'PRESET_MODE="{mode}"\n'
+            f'PRESET_ROOT="{root_c}"\n'
+            f'PRESET_GPU="{gpu_c}"\n'
+            f'PRESET_LABEL="{label}"\n'
+        ).encode("utf-8")
+        v_entries = {**base_common, **files, "payload/preset.env": preset_env}
+        v_info = write_zip_from_entries(args.variants_dir / fname, v_entries)
+        v_info["mode"] = mode
+        v_info["root"] = root_c
+        v_info["gpu"] = gpu_c
+        v_info["label"] = label
+        variants_manifest[fname] = v_info
+
+    manifest["standalone_variants"] = variants_manifest
     report_path = args.out_zip.with_suffix(".manifest.json")
     report_path.write_text(json.dumps(manifest, indent=2))
     shutil.rmtree(stage)
-    print(f"\n[TWRP-V2 COMPLETE] {args.out_zip} ({manifest['zip_bytes']/(1<<20):.2f} MiB, sha256={zip_sha})", flush=True)
-    print(f"[TWRP-V2 MANIFEST] {report_path}", flush=True)
+    print(f"\n[TWRP-V3 ALL COMPLETE] Interactive v3 + 5 Standalone Zero-Prompt ZIPs -> {report_path}", flush=True)
 
 
 if __name__ == "__main__":
