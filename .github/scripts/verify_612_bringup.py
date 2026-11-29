@@ -106,13 +106,15 @@ def get_modinfo_vermagic(ko: Path) -> str:
 
 
 def read_ko_versions_and_undefs(ko: Path, llvm_nm: str, llvm_objcopy: str) -> tuple[dict, set]:
-    # Undefined symbols
+    # Strong undefined symbols only (skip weak 'w' symbols which the kernel permits unresolved)
     nm = subprocess.run([llvm_nm, "-u", str(ko)], capture_output=True, text=True)
     undefs = set()
     for line in nm.stdout.splitlines():
         parts = line.split()
-        if parts:
+        if len(parts) >= 2 and parts[0] == "U":
             undefs.add(parts[-1])
+        elif len(parts) == 1:
+            undefs.add(parts[0])
 
     # __versions section (64-byte modversion_info entries: u64 crc + char name[56])
     tmp_ver = ko.with_suffix(".ver.bin")
@@ -213,17 +215,32 @@ def main():
     symvers = load_symvers([Path(s) for s in args.symvers])
     print(f"[gate] Loaded {len(symvers)} exported symbols across symvers files")
 
-    # 4. Scan all .ko modules
+    # 4. Scan all .ko modules (including REAL ELF UND symbol-closure check hidden by KBUILD_MODPOST_WARN=1!)
     kos = []
     for d in args.ko_dir:
         p = Path(d)
         if p.exists():
             kos.extend(sorted(p.rglob("*.ko")))
 
+    # Collect every symbol exported across kernel Module.symvers AND all built .ko __ksymtab_* entries
+    all_exported = set(symvers.keys())
+    ko_undef_map = {}
+    qcom_scm_exports = set()
+    for ko in kos:
+        nm_all = subprocess.run([args.llvm_nm, "-g", str(ko)], capture_output=True, text=True)
+        for line in nm_all.stdout.splitlines():
+            parts = line.split()
+            if len(parts) >= 3 and parts[1] != "U" and parts[2].startswith("__ksymtab_"):
+                sym_name = parts[2][len("__ksymtab_"):]
+                all_exported.add(sym_name)
+                if ko.name == "qcom-scm.ko":
+                    qcom_scm_exports.add(sym_name)
+
     neon_violations = []
     vermagic_mismatches = []
     crc_mismatches = []
     unresolved_summary = {}
+    elf_unresolved_summary = {}
     ko_names = set()
 
     for ko in kos:
@@ -248,11 +265,37 @@ def main():
         if missing_syms:
             unresolved_summary[ko.name] = missing_syms[:10]
 
-    # Required ColorOS 17 bridges MUST be present & 0-NEON (in full bring-up job)
+        # Real ELF UND closure check (catches unresolved symbols omitted from __versions by KBUILD_MODPOST_WARN=1)
+        real_undef_miss = sorted(
+            s for s in undefs
+            if s not in all_exported and not s.startswith("__cfi_") and s != "__this_module"
+        )
+        if real_undef_miss:
+            elf_unresolved_summary[ko.name] = real_undef_miss[:15]
+
+    # Required ColorOS 17 bridges, SM8750 TEE/SHMBRIDGE & forbidden boot-hazard checks (in full bring-up job)
+    CRITICAL_ZERO_UNDEF_MODS = (
+        "oplus_hans.ko", "oplus_network_vnet.ko",
+        "qcom-scm.ko", "si_core_module.ko", "smcinvoke_dlkm.ko",
+        "qcom_ice.ko", "ufs_qcom.ko", "dwc3-msm.ko",
+        "msm_drm.ko", "msm_kgsl.ko", "synaptics_tcm2.ko", "xiaomi_touch.ko",
+        "machine_dlkm.ko", "cnss2.ko", "cnss_utils.ko", "cfg80211.ko", "qca_cld3_peach_v2.ko",
+        "ipam.ko", "rmnet_core.ko", "rmnet_mem.ko", "smem-mailbox.ko",
+        "qcom_wdt_core.ko", "gh_virt_wdt.ko", "mpam.ko", "cpu_mpam.ko", "platform_mpam.ko",
+        "qcom-hv-haptics.ko",
+    )
     if not args.gki_only:
-        for req in ("oplus_hans.ko", "oplus_network_vnet.ko"):
+        for req in ("oplus_hans.ko", "oplus_network_vnet.ko", "qcom-scm.ko", "smcinvoke_dlkm.ko", "cfg80211.ko", "rmnet_mem.ko", "smem-mailbox.ko"):
             if req not in ko_names:
-                errors.append(f"Required ColorOS 17 bridge missing: {req}")
+                errors.append(f"Required module missing: {req}")
+        for banned in ("memory_dump_v2.ko", "qseecom_dlkm.ko"):
+            if banned in ko_names:
+                errors.append(f"Forbidden SM8750 dada hazard module present: {banned}")
+        if "qtee_shmbridge_allocate_shm" not in qcom_scm_exports and "qtee_shmbridge_allocate_shm" not in all_exported:
+            errors.append("qcom-scm.ko does NOT export qtee_shmbridge_allocate_shm (CONFIG_QTEE_SHM_BRIDGE missing — breaks smcinvoke!)")
+        for crit in CRITICAL_ZERO_UNDEF_MODS:
+            if crit in elf_unresolved_summary:
+                errors.append(f"Critical module {crit} has unresolved ELF UND symbols: {elf_unresolved_summary[crit]}")
 
     if neon_violations:
         errors.append(f"UNPROTECTED NEON DETECTED in {len(neon_violations)} modules: {neon_violations[:10]}")
@@ -261,11 +304,12 @@ def main():
     if crc_mismatches:
         errors.append(f"MODVERSIONS CRC mismatch in {len(crc_mismatches)} entries: {crc_mismatches[:10]}")
     if unresolved_summary:
-        # Warn for optional DCM stubs, fail if core bridges have unresolved symbols
         for bridge in ("oplus_hans.ko", "oplus_network_vnet.ko"):
             if bridge in unresolved_summary:
                 errors.append(f"Unresolved symbols in {bridge}: {unresolved_summary[bridge]}")
         warnings.append(f"{len(unresolved_summary)} modules have unresolved symbols outside loaded symvers")
+    if elf_unresolved_summary:
+        warnings.append(f"{len(elf_unresolved_summary)} total modules have unresolved ELF UND symbols: {sorted(elf_unresolved_summary.keys())[:20]}")
 
     report = {
         "image_bytes": args.image.stat().st_size if args.image.exists() else 0,
@@ -278,6 +322,9 @@ def main():
         "crc_mismatches": crc_mismatches[:20],
         "unresolved_modules_count": len(unresolved_summary),
         "unresolved_sample": dict(list(unresolved_summary.items())[:20]),
+        "elf_unresolved_modules_count": len(elf_unresolved_summary),
+        "elf_unresolved_sample": dict(list(elf_unresolved_summary.items())[:25]),
+        "qtee_shmbridge_exported": "qtee_shmbridge_allocate_shm" in qcom_scm_exports,
         "warnings": warnings,
         "errors": errors,
         "passed": len(errors) == 0,

@@ -552,6 +552,66 @@ def overlay_xiaomi_oot(xiaomi_mods: Path, dodge_mods: Path):
             msm_drv.write_text(mt)
             print("[overlay] Fixed 1-arg drm_fb_helper_restore_fbdev_mode_unlocked in display-drivers/msm/msm_drv.c")
 
+    # 3d. Strip OnePlus-only OPLUS_FEATURE_* hooks from display-drivers, audio-kernel, and wlan/platform on Xiaomi dada
+    disp_conf = dodge_mods / "qcom/opensource/display-drivers/config/gki_sundisp.conf"
+    if disp_conf.exists():
+        lines = []
+        for l in disp_conf.read_text(errors="replace").splitlines():
+            if any(k in l for k in ("OPLUS_FEATURE_", "OPLUS_TRACKPOINT_REPORT")):
+                lines.append("# disabled on dada: " + l)
+            else:
+                lines.append(l)
+        disp_conf.write_text("\n".join(lines) + "\n")
+        print("[overlay] Disabled OnePlus OPLUS_FEATURE_* exports in display-drivers/config/gki_sundisp.conf")
+
+    disp_h = dodge_mods / "qcom/opensource/display-drivers/config/gki_sundispconf.h"
+    if disp_h.exists():
+        lines = []
+        for l in disp_h.read_text(errors="replace").splitlines():
+            if re.match(r"^\s*#define\s+(OPLUS_FEATURE_|OPLUS_TRACKPOINT_REPORT)", l):
+                lines.append("// disabled on dada: " + l)
+            else:
+                lines.append(l)
+        disp_h.write_text("\n".join(lines) + "\n")
+        print("[overlay] Disabled OnePlus OPLUS_FEATURE_* macros in display-drivers/config/gki_sundispconf.h")
+
+    audio_h = dodge_mods / "qcom/opensource/audio-kernel/config/sunautoconf.h"
+    if audio_h.exists():
+        lines = []
+        for l in audio_h.read_text(errors="replace").splitlines():
+            if re.match(r"^\s*#define\s+(CONFIG_AUDIO_EXTEND_DRV|CONFIG_SND_SOC_OPLUS_PA_MANAGER)\b", l):
+                lines.append("// disabled on dada: " + l)
+            else:
+                lines.append(l)
+        audio_h.write_text("\n".join(lines) + "\n")
+        print("[overlay] Disabled OnePlus audio PA manager/extend_drv in audio-kernel/config/sunautoconf.h")
+
+    wlan_kb = dodge_mods / "qcom/opensource/wlan/platform/Kbuild"
+    if wlan_kb.exists():
+        wt = wlan_kb.read_text(errors="replace")
+        wt = wt.replace("KBUILD_CPPFLAGS += -DOPLUS_FEATURE_WIFI_BDF", "# disabled on dada: OPLUS_FEATURE_WIFI_BDF")
+        wt = wt.replace("KBUILD_CPPFLAGS += -DOPLUS_FEATURE_WIFI_MAC", "# disabled on dada: OPLUS_FEATURE_WIFI_MAC")
+        wlan_kb.write_text(wt)
+        print("[overlay] Disabled OnePlus OPLUS_FEATURE_WIFI_{BDF,MAC} in wlan/platform/Kbuild")
+
+    cnss2_mk = dodge_mods / "qcom/opensource/wlan/platform/cnss2/Makefile"
+    if cnss2_mk.exists():
+        cm = cnss2_mk.read_text(errors="replace")
+        cm = cm.replace("cnss2-y += oplus_wifi.o", "# disabled on dada: cnss2-y += oplus_wifi.o")
+        cnss2_mk.write_text(cm)
+        print("[overlay] Removed OnePlus oplus_wifi.o from wlan/platform/cnss2/Makefile")
+
+    # Also ensure icnss2/cnss2 don't call OnePlus get_boot_mode/get_project when OPLUS_FEATURE_WIFI_MAC is off
+    for rel_wlan in ("qcom/opensource/wlan/platform/cnss2/main.c", "qcom/opensource/wlan/platform/icnss2/main.c"):
+        wp = dodge_mods / rel_wlan
+        if wp.exists():
+            t = wp.read_text(errors="replace")
+            orig_t = t
+            t = re.sub(r"\(\s*get_boot_mode\(\)\s*!=\s*MSM_BOOT_MODE__WLAN\s*\)\s*&&", "1 &&", t)
+            if t != orig_t:
+                wp.write_text(t)
+                print(f"[overlay] Replaced get_boot_mode() check in {rel_wlan}")
+
     # 4. Fix 6.12 APIs in Xiaomi standalone OOT modules (touch-driver, st, nxp)
     for sub in ("xiaomi/touch-driver", "st/opensource", "nxp/opensource"):
         p = xiaomi_mods / sub
@@ -623,6 +683,17 @@ def main():
     generate_soc_config_fragment(args.dodge_qcom, args.out_soc_fragment)
     overlay_dada_drivers(args.dada_drivers, args.dodge_qcom)
     merge_xiaomi_haptics_attrs(args.dodge_qcom)
+    # Provide missing <soc/qcom/qcom_sdei.h> inline stub so qcom_wdt_core.ko (and gh_virt_wdt.ko) compile cleanly
+    sdei_h = args.dodge_qcom / "include/soc/qcom/qcom_sdei.h"
+    if not sdei_h.exists():
+        sdei_h.parent.mkdir(parents=True, exist_ok=True)
+        sdei_h.write_text(
+            "#ifndef __QCOM_SDEI_H__\n"
+            "#define __QCOM_SDEI_H__\n"
+            "static inline void qcom_sdei_shared_reset(void) {}\n"
+            "#endif\n"
+        )
+        print(f"[overlay] Added inline stub {sdei_h} for qcom_wdt_core.ko")
     overlay_xiaomi_oot(args.xiaomi_mods, args.dodge_mods)
     overlay_dada_dts(args.xiaomi_dts, args.dodge_dts)
 

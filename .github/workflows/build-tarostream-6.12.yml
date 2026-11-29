@@ -424,7 +424,7 @@ jobs:
               ("qcom_mmrm", dm / "mmrm-driver", ["CONFIG_ARCH_SUN=y", f"MMRM_ROOT={dm}/mmrm-driver"]),
               ("qcom_dsp", dm / "dsp-kernel", ["CONFIG_ARCH_SUN=y", f"DSP_ROOT={dm}/dsp-kernel"]),
               ("qcom_synx", dm / "synx-kernel", ["CONFIG_ARCH_SUN=y", f"SYNX_ROOT={dm}/synx-kernel"]),
-              ("qcom_graphics", dm / "graphics-kernel", ["CONFIG_ARCH_SUN=y", f"KGSL_PATH={dm}/graphics-kernel"]),
+              ("qcom_graphics", dm / "graphics-kernel", ["CONFIG_ARCH_SUN=y", "CONFIG_ARM_SMMU=y", f"KGSL_PATH={dm}/graphics-kernel"]),
               ("qcom_video", dm / "video-driver/msm_video", ["CONFIG_ARCH_SUN=y", f"VIDEO_ROOT={dm}/video-driver"]),
               ("qcom_eva", dm / "eva-kernel", ["CONFIG_ARCH_SUN=y", f"EVA_ROOT={dm}/eva-kernel"]),
               ("qcom_display", dm / "display-drivers", ["CONFIG_ARCH_SUN=y", "CONFIG_DRM_MSM=m", f"DISPLAY_ROOT={dm}/display-drivers"]),
@@ -432,11 +432,16 @@ jobs:
               ("qcom_audio", dm / "audio-kernel", ["CONFIG_ARCH_SUN=y", "MODNAME=audio_dlkm", f"KERNEL_SRC={ksrc}", f"AUDIO_ROOT={dm}/audio-kernel"]),
               ("xiaomi_cs35l43", dm / "audio-kernel/asoc/codecs/cs35l43", ["CONFIG_ARCH_SUN=y", "CONFIG_SND_SOC_CS35L43=m", f"AUDIO_ROOT={dm}/audio-kernel", f"INCS=-include {dm}/audio-kernel/config/sunautoconf.h -I{dm}/audio-kernel/include"]),
               ("qcom_bt", dm / "bt-kernel", ["CONFIG_ARCH_SUN=y", f"BT_ROOT={dm}/bt-kernel"]),
+              ("qcom_rmnet_mem", dm / "datarmnet-ext/mem", ["CONFIG_ARCH_SUN=y"]),
               ("qcom_dataipa", dm / "dataipa", ["CONFIG_ARCH_SUN=y"]),
               ("qcom_datarmnet", dm / "datarmnet/core", ["CONFIG_ARCH_SUN=y", f"RMNET_CORE_PATH={dm}/datarmnet/core"]),
+              ("qcom_smem_mailbox", dm / "data-kernel/drivers/smem-mailbox", [f"SMEM_MAILBOX_ROOT={dm}/data-kernel/drivers/smem-mailbox"]),
               ("qcom_wlan_platform", dm / "wlan/platform", [
-                  "CONFIG_ARCH_SUN=y", "CONFIG_CNSS2=m", "CONFIG_CNSS_UTILS=m",
-                  "CONFIG_CNSS_GENL=m", "CONFIG_CNSS_PREALLOC=m",
+                  "CONFIG_ARCH_SUN=y", "CONFIG_CNSS_OUT_OF_TREE=y",
+                  "CONFIG_CNSS2=m", "CONFIG_CNSS2_QMI=y", "CONFIG_PCI_MSM=y",
+                  "CONFIG_CNSS_UTILS=m", "CONFIG_CNSS_GENL=m",
+                  "CONFIG_WCNSS_MEM_PRE_ALLOC=m", "CONFIG_CNSS_QMI_SVC=m",
+                  "CONFIG_CNSS_PLAT_IPC_QMI_SVC=m", "CONFIG_FEATURE_SMEM_MAILBOX=y",
                   f"WLAN_PLATFORM_ROOT={dm}/wlan/platform",
               ]),
               ("qcom_wlan", dm / "wlan/qcacld-3.0", [
@@ -444,8 +449,8 @@ jobs:
                   "MODNAME=qca_cld3_peach_v2", "CONFIG_QCA_CLD_WLAN_PROFILE=sun_gki_peach-v2",
                   f"WLAN_ROOT={dm}/wlan/qcacld-3.0",
               ]),
-              ("xiaomi_touch", xm / "xiaomi/touch-driver/xiaomi", [f"TOUCHFEATURE_ROOT={xm}/xiaomi/touch-driver"]),
-              ("synaptics_tcm2", xm / "xiaomi/touch-driver/o2", [f"TOUCHFEATURE_ROOT={xm}/xiaomi/touch-driver", "CONFIG_TOUCH_XIAOMI_TOUCHFEATURE=y", f"KCFLAGS={inc_flags} -DCONFIG_TOUCH_XIAOMI_TOUCHFEATURE=1"]),
+              ("xiaomi_touch", xm / "xiaomi/touch-driver/xiaomi", [f"TOUCHFEATURE_ROOT={xm}/xiaomi/touch-driver", f"KCFLAGS={inc_flags} -DTOUCH_FOD_SUPPORT=1 -DTOUCH_THP_SUPPORT=1"]),
+              ("synaptics_tcm2", xm / "xiaomi/touch-driver/o2", [f"TOUCHFEATURE_ROOT={xm}/xiaomi/touch-driver", "CONFIG_TOUCH_XIAOMI_TOUCHFEATURE=y", f"KCFLAGS={inc_flags} -DCONFIG_TOUCH_XIAOMI_TOUCHFEATURE=1 -DTOUCH_FOD_SUPPORT=1 -DTOUCH_THP_SUPPORT=1"]),
               ("stm_nfc_i2c", xm / "st/opensource/driver", [f"NFC_ROOT={xm}/st/opensource/driver"]),
               ("stm_st54se_gpio", xm / "st/opensource/eSE-driver", ["MODNAME=st54spi_gpio"]),
               ("nxp_nci", xm / "nxp/opensource/driver", [f"NFC_ROOT={xm}/nxp/opensource/driver"]),
@@ -476,6 +481,9 @@ jobs:
               kos = sorted(mdir.rglob("*.ko"))
               if res.returncode == 0 and kos:
                   for ko in kos:
+                      # Legacy qseecom_dlkm is replaced by smcinvoke on SM8750 and must not be shipped
+                      if ko.name == "qseecom_dlkm.ko":
+                          continue
                       shutil.copy2(ko, dist_oot / ko.name)
                       manifest["built"].append({"target": name, "ko": ko.name, "size": ko.stat().st_size})
                   msym = mdir / "Module.symvers"

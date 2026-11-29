@@ -40,6 +40,16 @@ DADA_OVERRIDES = {
     "CONFIG_INPUT_QCOM_HV_HAPTICS": "m",
     "CONFIG_SCHED_WALT": "m",
     "CONFIG_QCOM_SCM": "m",
+    "CONFIG_QTEE_SHM_BRIDGE": "y",
+    "CONFIG_QCOM_TZMEM": "m",
+    "CONFIG_QCOM_TZMEM_MODE_SHMBRIDGE": "y",
+    "CONFIG_QCOM_VM_ALIVE_LOG_ENCRYPT": "y",
+    "CONFIG_QCOM_MINIDUMP_SMEM": "y",
+    "CONFIG_QCOM_MEMORY_DUMP_V2": "n",
+    "CONFIG_OF": "y",
+    "CONFIG_PM": "y",
+    "CONFIG_CFG80211_REQUIRE_SIGNED_REGDB": "n",
+    "CONFIG_CFG80211_USE_KERNEL_REGDB_KEYS": "n",
     "CONFIG_QCOM_WATCHDOG_BARK_TIME": "20000",
     "CONFIG_QCOM_WATCHDOG_PET_TIME": "15000",
     "CONFIG_SCHED_WALT_NR_CPUS": "8",
@@ -184,8 +194,9 @@ def collect_enabled_modules(dq: Path, all_mods: list[dict], cfg_map: dict[str, s
         out_ko = m["out"]
         if not isinstance(out_ko, str) or not out_ko.endswith(".ko"):
             continue
-        # Skip QTI battery charger (replaced by Xiaomi MCA) and Oplus-only drivers not on dada
-        if out_ko in ("qti_battery_charger.ko", "oplus_bsp_chg.ko"):
+        # Skip QTI battery charger (replaced by Xiaomi MCA), memory_dump_v2 (PS_HOLD reset on Xiaomi dada),
+        # legacy qseecom_dlkm (replaced by smcinvoke on SM8750), duplicate ufs-qcom, and Oplus-only drivers
+        if out_ko in ("qti_battery_charger.ko", "oplus_bsp_chg.ko", "memory_dump_v2.ko", "qseecom_dlkm.ko", "ufs-qcom.ko"):
             continue
         if out_ko in seen_out:
             continue
@@ -228,9 +239,18 @@ def collect_enabled_modules(dq: Path, all_mods: list[dict], cfg_map: dict[str, s
             first_dir = "."
             rel_objs = [s[:-2] + ".o" for s in c_srcs]
 
-        # Skip any module whose single obj name collides with a sub-object in same dir unless single-file
-        seen_out.add(out_ko)
+        # Fix Kbuild circular dependency when a multi-object module shares its stem with one of its own .o files
+        # (e.g. mpam.ko built from mpam.c + mpam_rpmsg.c -> copy mpam.c to mpam__core.c)
         mod_stem = out_ko[:-3]
+        if len(rel_objs) > 1 and f"{mod_stem}.o" in rel_objs:
+            idx = rel_objs.index(f"{mod_stem}.o")
+            orig_src = dq / c_srcs[idx]
+            core_src = orig_src.with_name(f"{mod_stem}__core{orig_src.suffix}")
+            shutil.copy2(orig_src, core_src)
+            c_srcs[idx] = str(core_src.relative_to(dq))
+            rel_objs[idx] = f"{mod_stem}__core.o"
+
+        seen_out.add(out_ko)
         copts = [c for c in (m.get("copts") or []) if isinstance(c, str) and c != "-Werror"]
         ldefs = [d for d in (m.get("local_defines") or []) if isinstance(d, str)]
         incs = [i for i in (m.get("includes") or []) if isinstance(i, str)]
@@ -354,6 +374,18 @@ def main():
 
     write_soc_autoconf(soc_cfg, gki_cfg, args.out_autoconf)
     print(f"[soc] Wrote {args.out_autoconf} (merged {len(soc_cfg)} configs)", flush=True)
+
+    # 1b. Stage in-tree GKI net/wireless & net/mac80211 sources into dodge-qcom so cfg80211.ko & mac80211.ko build cleanly
+    for net_sub in ("net/wireless", "net/mac80211"):
+        src_net = ksrc / net_sub
+        dst_net = dq / net_sub
+        if src_net.exists() and dst_net.exists():
+            copied_net = 0
+            for f in src_net.iterdir():
+                if f.is_file() and f.suffix in (".c", ".h") and not (dst_net / f.name).exists():
+                    shutil.copy2(f, dst_net / f.name)
+                    copied_net += 1
+            print(f"[soc] Staged {copied_net} files from {net_sub} into dodge-qcom/{net_sub}", flush=True)
 
     # 2. Parse all modules.bzl
     all_mods = parse_all_modules_bzl(dq)
