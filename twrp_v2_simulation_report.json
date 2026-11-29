@@ -1,0 +1,295 @@
+{
+  "zip_path": "/run/media/low/Local Disk/Project1/kernel-6.12-bringup/release/ColorOS17-V6-v7.10-Kernel-6.12.119-tarostream.zip",
+  "high_fd_tested": 23,
+  "scenarios_passed": 6,
+  "scenarios_total": 6,
+  "all_passed": true,
+  "results": [
+    {
+      "scenario": "install_612_bakasu_stock",
+      "keys": "UP UP UP",
+      "progress_steps": [
+        0.02,
+        0.05,
+        0.1,
+        0.15,
+        0.2,
+        0.25,
+        0.35,
+        0.45,
+        0.6,
+        0.78,
+        0.9,
+        0.98,
+        1.0
+      ],
+      "high_fd_pipe_eof_clean": true,
+      "all_6_partitions_bit_exact": true,
+      "erofs_fsck_verified": true,
+      "partitions": {
+        "boot": {
+          "sha256": "557e9cbffcd581f448ae9131f1f7a27ef16176436449a764e54905c384c65e7b",
+          "bit_exact": true
+        },
+        "vendor_boot": {
+          "sha256": "0e3e347ba5e2cd77df4947021c4d346100782b8b53984d3621e91db75e42533d",
+          "bit_exact": true
+        },
+        "system_dlkm": {
+          "sha256": "7209c9a8444ce2aba57852492b768f7598600c9e482c21b769f186dc1e5ea3d3",
+          "bit_exact": true
+        },
+        "vendor_dlkm": {
+          "sha256": "cf5a5d620d7d3fba50c14f1ac303c7516e173df88776f3c44c4611d4b46be89d",
+          "bit_exact": true
+        },
+        "vendor": {
+          "sha256": "9718df75e64e2f6e51a828029c461ad3fa463d62551f2d944cf53aa1baccc419",
+          "bit_exact": true
+        },
+        "odm": {
+          "sha256": "8d186910a9ddc36567c215226534ffd31c0c25a23048b800e18df64d54b346b7",
+          "bit_exact": true
+        }
+      }
+    },
+    {
+      "scenario": "install_612_bakasu_uvoc",
+      "keys": "UP UP DOWN",
+      "progress_steps": [
+        0.02,
+        0.05,
+        0.1,
+        0.15,
+        0.2,
+        0.25,
+        0.35,
+        0.45,
+        0.6,
+        0.78,
+        0.9,
+        0.98,
+        1.0
+      ],
+      "high_fd_pipe_eof_clean": true,
+      "all_6_partitions_bit_exact": true,
+      "erofs_fsck_verified": false,
+      "partitions": {
+        "boot": {
+          "sha256": "557e9cbffcd581f448ae9131f1f7a27ef16176436449a764e54905c384c65e7b",
+          "bit_exact": true
+        },
+        "vendor_boot": {
+          "sha256": "22ffb7b1022700918fa42570de3be67987481d30df1a500f507bf605842e6d85",
+          "bit_exact": true
+        },
+        "system_dlkm": {
+          "sha256": "7209c9a8444ce2aba57852492b768f7598600c9e482c21b769f186dc1e5ea3d3",
+          "bit_exact": true
+        },
+        "vendor_dlkm": {
+          "sha256": "cf5a5d620d7d3fba50c14f1ac303c7516e173df88776f3c44c4611d4b46be89d",
+          "bit_exact": true
+        },
+        "vendor": {
+          "sha256": "9718df75e64e2f6e51a828029c461ad3fa463d62551f2d944cf53aa1baccc419",
+          "bit_exact": true
+        },
+        "odm": {
+          "sha256": "8d186910a9ddc36567c215226534ffd31c0c25a23048b800e18df64d54b346b7",
+          "bit_exact": true
+        }
+      }
+    },
+    {
+      "scenario": "install_612_kernelsu_stock",
+      "keys": "UP DOWN UP",
+      "progress_steps": [
+        0.02,
+        0.05,
+        0.1,
+        0.15,
+        0.2,
+        0.25,
+        0.35,
+        0.45,
+        0.6,
+        0.78,
+        0.9,
+        0.98,
+        1.0
+      ],
+      "high_fd_pipe_eof_clean": true,
+      "all_6_partitions_bit_exact": true,
+      "erofs_fsck_verified": false,
+      "partitions": {
+        "boot": {
+          "sha256": "912cc4a2c6841514619ed258a3c502581523f153789c0fd681ba03802ac6cc50",
+          "bit_exact": true
+        },
+        "vendor_boot": {
+          "sha256": "0e3e347ba5e2cd77df4947021c4d346100782b8b53984d3621e91db75e42533d",
+          "bit_exact": true
+        },
+        "system_dlkm": {
+          "sha256": "7209c9a8444ce2aba57852492b768f7598600c9e482c21b769f186dc1e5ea3d3",
+          "bit_exact": true
+        },
+        "vendor_dlkm": {
+          "sha256": "cf5a5d620d7d3fba50c14f1ac303c7516e173df88776f3c44c4611d4b46be89d",
+          "bit_exact": true
+        },
+        "vendor": {
+          "sha256": "9718df75e64e2f6e51a828029c461ad3fa463d62551f2d944cf53aa1baccc419",
+          "bit_exact": true
+        },
+        "odm": {
+          "sha256": "8d186910a9ddc36567c215226534ffd31c0c25a23048b800e18df64d54b346b7",
+          "bit_exact": true
+        }
+      }
+    },
+    {
+      "scenario": "install_612_kernelsu_uvoc",
+      "keys": "UP DOWN DOWN",
+      "progress_steps": [
+        0.02,
+        0.05,
+        0.1,
+        0.15,
+        0.2,
+        0.25,
+        0.35,
+        0.45,
+        0.6,
+        0.78,
+        0.9,
+        0.98,
+        1.0
+      ],
+      "high_fd_pipe_eof_clean": true,
+      "all_6_partitions_bit_exact": true,
+      "erofs_fsck_verified": true,
+      "partitions": {
+        "boot": {
+          "sha256": "912cc4a2c6841514619ed258a3c502581523f153789c0fd681ba03802ac6cc50",
+          "bit_exact": true
+        },
+        "vendor_boot": {
+          "sha256": "22ffb7b1022700918fa42570de3be67987481d30df1a500f507bf605842e6d85",
+          "bit_exact": true
+        },
+        "system_dlkm": {
+          "sha256": "7209c9a8444ce2aba57852492b768f7598600c9e482c21b769f186dc1e5ea3d3",
+          "bit_exact": true
+        },
+        "vendor_dlkm": {
+          "sha256": "cf5a5d620d7d3fba50c14f1ac303c7516e173df88776f3c44c4611d4b46be89d",
+          "bit_exact": true
+        },
+        "vendor": {
+          "sha256": "9718df75e64e2f6e51a828029c461ad3fa463d62551f2d944cf53aa1baccc419",
+          "bit_exact": true
+        },
+        "odm": {
+          "sha256": "8d186910a9ddc36567c215226534ffd31c0c25a23048b800e18df64d54b346b7",
+          "bit_exact": true
+        }
+      }
+    },
+    {
+      "scenario": "restore_v710_uvoc",
+      "keys": "DOWN DOWN",
+      "progress_steps": [
+        0.02,
+        0.05,
+        0.1,
+        0.2,
+        0.25,
+        0.35,
+        0.45,
+        0.6,
+        0.78,
+        0.9,
+        0.98,
+        1.0
+      ],
+      "high_fd_pipe_eof_clean": true,
+      "all_6_partitions_bit_exact": true,
+      "erofs_fsck_verified": true,
+      "partitions": {
+        "boot": {
+          "sha256": "2b0b9a36b204cfe4e87c95292154d91b24b6f9619d834aefb98e20ab88f4f7c3",
+          "bit_exact": true
+        },
+        "vendor_boot": {
+          "sha256": "a6ac67b7366a62e6fa6992b558759fbe232294d1ce52a4404309b954bdfdf4eb",
+          "bit_exact": true
+        },
+        "system_dlkm": {
+          "sha256": "c6bece643f8116746cb7f5407fea445a28196322c94815f8904df32995ea9cb8",
+          "bit_exact": true
+        },
+        "vendor_dlkm": {
+          "sha256": "4e0fb11fcc48ca223a9285997ab5669743b25ca43e1db3d42ec1feacdb1858b8",
+          "bit_exact": true
+        },
+        "vendor": {
+          "sha256": "261823acbd456058daa374cea45863651773d5d4afb23196273b3b2905013eee",
+          "bit_exact": true
+        },
+        "odm": {
+          "sha256": "85219c40bbe582e11b439dcdb0429ca3f1add3e9810b6e2c0a9917f8097bae77",
+          "bit_exact": true
+        }
+      }
+    },
+    {
+      "scenario": "restore_v710_stock",
+      "keys": "DOWN UP",
+      "progress_steps": [
+        0.02,
+        0.05,
+        0.1,
+        0.2,
+        0.25,
+        0.35,
+        0.45,
+        0.6,
+        0.78,
+        0.9,
+        0.98,
+        1.0
+      ],
+      "high_fd_pipe_eof_clean": true,
+      "all_6_partitions_bit_exact": true,
+      "erofs_fsck_verified": false,
+      "partitions": {
+        "boot": {
+          "sha256": "2b0b9a36b204cfe4e87c95292154d91b24b6f9619d834aefb98e20ab88f4f7c3",
+          "bit_exact": true
+        },
+        "vendor_boot": {
+          "sha256": "4a8077938debda8e2872043c35d6768b65b7d13121cf081069f261ea1a418404",
+          "bit_exact": true
+        },
+        "system_dlkm": {
+          "sha256": "c6bece643f8116746cb7f5407fea445a28196322c94815f8904df32995ea9cb8",
+          "bit_exact": true
+        },
+        "vendor_dlkm": {
+          "sha256": "4e0fb11fcc48ca223a9285997ab5669743b25ca43e1db3d42ec1feacdb1858b8",
+          "bit_exact": true
+        },
+        "vendor": {
+          "sha256": "261823acbd456058daa374cea45863651773d5d4afb23196273b3b2905013eee",
+          "bit_exact": true
+        },
+        "odm": {
+          "sha256": "85219c40bbe582e11b439dcdb0429ca3f1add3e9810b6e2c0a9917f8097bae77",
+          "bit_exact": true
+        }
+      }
+    }
+  ]
+}

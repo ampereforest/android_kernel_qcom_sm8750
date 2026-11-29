@@ -1,0 +1,25 @@
+{
+  "image_bakasu_bytes": 35973632,
+  "image_ksu_bytes": 35973632,
+  "uts_release_match": true,
+  "bakasu_meta": {
+    "root_flavor": "bakasu",
+    "ksu_version": 35289,
+    "ksu_commit": "99ff0a27ca5477180da6d70e7387b91b0a9aa5b7"
+  },
+  "ksu_meta": {
+    "root_flavor": "kernelsu",
+    "ksu_version": 32741,
+    "ksu_commit": "339c2ac700e71ed2f33067dab137fc5a74b56725"
+  },
+  "bakasu_symvers_count": 18295,
+  "ksu_symvers_count": 18295,
+  "gki_shared_symvers": 18295,
+  "gki_crc_diffs_count": 0,
+  "gki_crc_diffs_sample": [],
+  "checked_ko_count": 592,
+  "ko_missing_in_ksu_count": 0,
+  "ko_crc_mismatches_count": 0,
+  "ko_crc_mismatches_sample": [],
+  "parity_passed": true
+}

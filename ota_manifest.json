@@ -1,24 +1,41 @@
 {
+  "installer_version": "v2-twrp-interactive-dual-root-restore",
   "kernel_release": "6.12.119-4k-tarostream",
   "device": "dada",
   "rom_baseline": "ColorOS 17 V6 Port MOD v7.10 (PLZ110_11.C.17_1170_202611272230)",
-  "boot": {
-    "file": "boot.img",
-    "size": 100663296,
-    "sha256": "557e9cbffcd581f448ae9131f1f7a27ef16176436449a764e54905c384c65e7b",
-    "kernel_image_bytes": 35973632,
-    "vermagic_verified": true
+  "zero_super_resize": true,
+  "root_variants": {
+    "bakasu": {
+      "ksu_version": 35289,
+      "commit": "99ff0a27ca54",
+      "boot": {
+        "file": "boot_bakasu.img",
+        "size": 100663296,
+        "sha256": "557e9cbffcd581f448ae9131f1f7a27ef16176436449a764e54905c384c65e7b",
+        "kernel_image_bytes": 35973632
+      }
+    },
+    "kernelsu": {
+      "ksu_version": 32741,
+      "commit": "339c2ac700e7",
+      "boot": {
+        "file": "boot_ksu.img",
+        "size": 100663296,
+        "sha256": "912cc4a2c6841514619ed258a3c502581523f153789c0fd681ba03802ac6cc50",
+        "kernel_image_bytes": 35973632
+      }
+    }
   },
-  "vendor_boot": {
+  "vendor_boot_612": {
     "vendor_boot_stock": {
       "file": "vendor_boot_stock.img",
       "size": 100663296,
-      "sha256": "98bd0acd81a0864ca75f784c68e88f5f0e5dda979acf4f8d38563b158968c323"
+      "sha256": "0e3e347ba5e2cd77df4947021c4d346100782b8b53984d3621e91db75e42533d"
     },
     "vendor_boot_uvoc": {
       "file": "vendor_boot_uvoc.img",
       "size": 100663296,
-      "sha256": "b700352d3ba64bf15a94231964b97e25fcb6860bd449b2d29429085a90553115"
+      "sha256": "22ffb7b1022700918fa42570de3be67987481d30df1a500f507bf605842e6d85"
     },
     "ramdisk_orig_ko_count": 437,
     "ramdisk_612_ko_count": 374,
@@ -29,52 +46,52 @@
     "ramdisk_modules_load_recovery_count": 372,
     "uvoc_dtb_roundtrip_verified": true
   },
+  "v710_restore_boot": {
+    "boot": {
+      "size": 100663296,
+      "sha256": "2b0b9a36b204cfe4e87c95292154d91b24b6f9619d834aefb98e20ab88f4f7c3"
+    },
+    "vendor_boot_stock": {
+      "size": 100663296,
+      "sha256": "4a8077938debda8e2872043c35d6768b65b7d13121cf081069f261ea1a418404"
+    },
+    "vendor_boot_uvoc": {
+      "size": 100663296,
+      "sha256": "a6ac67b7366a62e6fa6992b558759fbe232294d1ce52a4404309b954bdfdf4eb"
+    }
+  },
   "partitions": {
     "system_dlkm": {
       "partition": "system_dlkm",
-      "src_size": 15294464,
-      "new_size": 16138240,
-      "fits_in_v710_slot": false,
+      "slot_bytes": 15294464,
+      "raw_erofs_612_bytes": 14622720,
+      "fits_in_v710_slot": true,
+      "zero_resize_verified": true,
       "erofs_fsck_passed": true,
       "selinux_xattrs_verified": {
         "lib/modules/6.12.119-4k-tarostream/modules.dep": "u:object_r:system_dlkm_file:s0",
         "etc/build.prop": "u:object_r:system_dlkm_file:s0"
       },
-      "ota_v4_roundtrip_sha256_verified": true,
+      "sha256_612": "7209c9a8444ce2aba57852492b768f7598600c9e482c21b769f186dc1e5ea3d3",
+      "sha256_v710": "c6bece643f8116746cb7f5407fea445a28196322c94815f8904df32995ea9cb8",
       "mod_stats": {
-        "installed_612_system_dlkm_ko": 111,
-        "modules_load_count": 111,
-        "kver_dir": "6.12.119-4k-tarostream"
-      },
-      "ota_stats": {
-        "partition": "system_dlkm",
-        "src_size": 15294464,
-        "tgt_size": 16138240,
-        "tgt_blocks": 3940,
-        "identical_blocks": 8,
-        "moved_blocks": 1796,
-        "move_cmds": 8,
-        "max_stash_blocks": 0,
-        "bsdiff_runs": 3,
-        "bsdiff_blocks": 513,
-        "new_blocks": 1623,
-        "zero_blocks": 0,
-        "transfer_list_bytes": 965,
-        "patch_dat_bytes": 1424713,
-        "new_dat_br_bytes": 5852020
+        "installed_612_ko": 111,
+        "modules_load_count": 111
       }
     },
     "vendor_dlkm": {
       "partition": "vendor_dlkm",
-      "src_size": 88477696,
-      "new_size": 30953472,
+      "slot_bytes": 88477696,
+      "raw_erofs_612_bytes": 30953472,
       "fits_in_v710_slot": true,
+      "zero_resize_verified": true,
       "erofs_fsck_passed": true,
       "selinux_xattrs_verified": {
         "lib/modules/modules.dep": "u:object_r:vendor_file:s0",
         "lib/modules/modules.blocklist": "u:object_r:vendor_file:s0"
       },
-      "ota_v4_roundtrip_sha256_verified": true,
+      "sha256_612": "cf5a5d620d7d3fba50c14f1ac303c7516e173df88776f3c44c4611d4b46be89d",
+      "sha256_v710": "4e0fb11fcc48ca223a9285997ab5669743b25ca43e1db3d42ec1feacdb1858b8",
       "mod_stats": {
         "orig_v710_ko": 394,
         "replaced_612_ko": 335,
@@ -83,219 +100,240 @@
         "final_612_ko": 474,
         "modules_load_count": 471,
         "blocklist_rules_respected": 60
-      },
-      "ota_stats": {
-        "partition": "vendor_dlkm",
-        "src_size": 88477696,
-        "tgt_size": 30953472,
-        "tgt_blocks": 7557,
-        "identical_blocks": 8,
-        "moved_blocks": 0,
-        "move_cmds": 0,
-        "max_stash_blocks": 0,
-        "bsdiff_runs": 23,
-        "bsdiff_blocks": 5501,
-        "new_blocks": 2048,
-        "zero_blocks": 0,
-        "transfer_list_bytes": 3053,
-        "patch_dat_bytes": 14005730,
-        "new_dat_br_bytes": 5972681
       }
     },
     "vendor": {
       "partition": "vendor",
-      "src_size": 607125504,
-      "new_size": 607125504,
+      "slot_bytes": 607125504,
       "fits_in_v710_slot": true,
+      "zero_resize_verified": true,
       "erofs_fsck_passed": true,
       "selinux_xattrs_verified": {
         "etc/hans/oplus_hans.ko": "u:object_r:vendor_file:s0",
         "build.prop": "u:object_r:vendor_file:s0"
       },
-      "ota_v4_roundtrip_sha256_verified": true,
-      "mod_stats": {
-        "method": "surgical_erofs_flat_plain",
-        "replaced": "etc/hans/oplus_hans.ko",
-        "nid": 7552381,
-        "old_size": 39128,
-        "new_size": 42216,
-        "appended_blocks_start": 144116,
-        "appended_blocks_count": 11,
-        "new_sb_blocks": 144127,
-        "slot_total_blocks": 148224,
-        "mounted_readback_sha256_verified": true,
-        "mounted_readback_sha256": "0fb4a3d5b1771dd03f1324843edb50e76c95638f7525dde5941ef1550773b4b6",
-        "preserved_configs": {
-          "etc/perf/thermalbreakboostconfig.xml": "157f66fac370a8207d165c80c191aacffc7b3e522bb4021b08c7bb23b08fa8f7"
-        }
+      "mounted_readback_sha256_verified": true,
+      "mounted_readback_sha256": "0fb4a3d5b1771dd03f1324843edb50e76c95638f7525dde5941ef1550773b4b6",
+      "preserved_configs": {
+        "etc/perf/thermalbreakboostconfig.xml": "157f66fac370a8207d165c80c191aacffc7b3e522bb4021b08c7bb23b08fa8f7"
       },
-      "ota_stats": {
-        "partition": "vendor",
-        "src_size": 607125504,
-        "tgt_size": 607125504,
-        "tgt_blocks": 148224,
-        "identical_blocks": 148211,
-        "moved_blocks": 0,
-        "move_cmds": 0,
-        "max_stash_blocks": 0,
-        "bsdiff_runs": 3,
-        "bsdiff_blocks": 13,
-        "new_blocks": 0,
-        "zero_blocks": 0,
-        "transfer_list_bytes": 379,
-        "patch_dat_bytes": 11612,
-        "new_dat_br_bytes": 1
-      }
+      "full_sha256_v710": "261823acbd456058daa374cea45863651773d5d4afb23196273b3b2905013eee",
+      "full_sha256_612": "9718df75e64e2f6e51a828029c461ad3fa463d62551f2d944cf53aa1baccc419",
+      "slices": [
+        {
+          "blk_off": 0,
+          "blk_cnt": 1,
+          "sha256_v710": "70101e1dbc1fd19c14cf6ca2a6febe8c4f8d04da194a134ed89afb4f5dc635b5",
+          "sha256_612": "cdfe08c49e1aa3077abb8ad7a150a000e68859cc0008ee7ad9ae93fed9bae3fb"
+        },
+        {
+          "blk_off": 59002,
+          "blk_cnt": 1,
+          "sha256_v710": "c6397d8b264424a0a47b0ba5e4789993af5bb7314e0965a84e3557a18f492fe8",
+          "sha256_612": "45a48536a1a1786c6004537e32b22ec507e53809f03ba28d9994fd23904e3b0b"
+        },
+        {
+          "blk_off": 144116,
+          "blk_cnt": 11,
+          "sha256_v710": "61d9e6520ef1b93e440f9c235baca40cac8a44cd938a93019acb62f220d02cb9",
+          "sha256_612": "58fa47f0217ea13424eb22974b058f9fd47e40b79924bb0291edb4899f644aa7"
+        }
+      ],
+      "total_slice_bytes": 53248
     },
     "odm": {
       "partition": "odm",
-      "src_size": 2831155200,
-      "new_size": 2831155200,
+      "slot_bytes": 2831155200,
       "fits_in_v710_slot": true,
+      "zero_resize_verified": true,
       "erofs_fsck_passed": true,
       "selinux_xattrs_verified": {
         "lib/modules/oplus_network_vnet.ko": "u:object_r:vendor_file:s0",
         "etc/build.prop": "u:object_r:vendor_configs_file:s0"
       },
-      "ota_v4_roundtrip_sha256_verified": true,
-      "mod_stats": {
-        "method": "surgical_erofs_flat_plain",
-        "replaced": "lib/modules/oplus_network_vnet.ko",
-        "nid": 59729693,
-        "old_size": 27632,
-        "new_size": 32128,
-        "appended_blocks_start": 686862,
-        "appended_blocks_count": 8,
-        "new_sb_blocks": 686870,
-        "slot_total_blocks": 691200,
-        "mounted_readback_sha256_verified": true,
-        "mounted_readback_sha256": "1e086adde21183d9c46fce4201fb5b90bc5882fed57c6409eb1ad42218a2ab5a",
-        "preserved_configs": {
-          "etc/thermalbreakboostconfig.xml": "262d586aab652866ecf82d5670956c5e8415351c9c2c5fc46172c198a99e72e1"
-        }
+      "mounted_readback_sha256_verified": true,
+      "mounted_readback_sha256": "1e086adde21183d9c46fce4201fb5b90bc5882fed57c6409eb1ad42218a2ab5a",
+      "preserved_configs": {
+        "etc/thermalbreakboostconfig.xml": "262d586aab652866ecf82d5670956c5e8415351c9c2c5fc46172c198a99e72e1"
       },
-      "ota_stats": {
-        "partition": "odm",
-        "src_size": 2831155200,
-        "tgt_size": 2831155200,
-        "tgt_blocks": 691200,
-        "identical_blocks": 691190,
-        "moved_blocks": 0,
-        "move_cmds": 0,
-        "max_stash_blocks": 0,
-        "bsdiff_runs": 3,
-        "bsdiff_blocks": 10,
-        "new_blocks": 0,
-        "zero_blocks": 0,
-        "transfer_list_bytes": 381,
-        "patch_dat_bytes": 8620,
-        "new_dat_br_bytes": 1
-      }
+      "full_sha256_v710": "85219c40bbe582e11b439dcdb0429ca3f1add3e9810b6e2c0a9917f8097bae77",
+      "full_sha256_612": "8d186910a9ddc36567c215226534ffd31c0c25a23048b800e18df64d54b346b7",
+      "slices": [
+        {
+          "blk_off": 0,
+          "blk_cnt": 1,
+          "sha256_v710": "7d1d5dce0988bf0849458cee6081f948652188684a10560ace080d40358632eb",
+          "sha256_612": "baec3677aa5d4d32ede015a01b46cca060850dccb5990252ba9cf1a7b977b6e4"
+        },
+        {
+          "blk_off": 466638,
+          "blk_cnt": 1,
+          "sha256_v710": "0b47fbdac0af9d1490817d214cbd47a0b89c40aa0e6ac24a85919e8842807003",
+          "sha256_612": "98a03016ea4f8154f8ecd960a8b107a91c33efdf39ef187ba53df270ee33c32a"
+        },
+        {
+          "blk_off": 686862,
+          "blk_cnt": 8,
+          "sha256_v710": "c35020473aed1b4642cd726cad727b63fff2824ad68cedd7ffb73c7cbd890479",
+          "sha256_612": "a9fa57c8858ff43b10a7147a1c84f8d368794dbe2f07b53e466e6b398c66f3a4"
+        }
+      ],
+      "total_slice_bytes": 40960
     }
   },
   "zip_path": "/run/media/low/Local Disk/Project1/kernel-6.12-bringup/release/ColorOS17-V6-v7.10-Kernel-6.12.119-tarostream.zip",
-  "zip_bytes": 59764967,
-  "zip_sha256": "92a07db6e344b5522dc20f78ff7ebfe0cd9186ed14e80a071095e560e62803ee",
+  "zip_bytes": 241135206,
+  "zip_sha256": "570237031eb87db7a599bbd73e65318685a29645c48f37c3eab6d73a8980e4e4",
   "zip_entries": [
     [
       "META-INF/com/google/android/update-binary",
-      481,
-      330
+      16187,
+      4784
     ],
     [
       "META-INF/com/google/android/updater-script",
-      2272,
-      666
+      74,
+      76
     ],
     [
       "OTA_MANIFEST.json",
-      6361,
-      1594
+      6893,
+      2415
     ],
     [
-      "boot.img",
+      "payload/612/boot_bakasu.img",
       100663296,
       15128580
     ],
     [
-      "dtb_0_uvoc_verified.diff",
+      "payload/612/boot_ksu.img",
+      100663296,
+      15115168
+    ],
+    [
+      "payload/612/dtb_0_uvoc_verified.diff",
       2986,
       452
     ],
     [
-      "dynamic_partitions_op_list",
-      28,
-      30
+      "payload/612/odm_slices/blk_0_1.bin",
+      4096,
+      1295
     ],
     [
-      "odm.new.dat.br",
-      1,
-      1
+      "payload/612/odm_slices/blk_466638_1.bin",
+      4096,
+      1495
     ],
     [
-      "odm.patch.dat",
-      8620,
-      8459
+      "payload/612/odm_slices/blk_686862_8.bin",
+      32768,
+      8413
     ],
     [
-      "odm.transfer.list",
-      381,
-      213
+      "payload/612/system_dlkm.img",
+      15294464,
+      13453440
     ],
     [
-      "system_dlkm.new.dat.br",
-      5852020,
-      5852020
-    ],
-    [
-      "system_dlkm.patch.dat",
-      1424713,
-      1424894
-    ],
-    [
-      "system_dlkm.transfer.list",
-      965,
-      515
-    ],
-    [
-      "vendor.new.dat.br",
-      1,
-      1
-    ],
-    [
-      "vendor.patch.dat",
-      11612,
-      11457
-    ],
-    [
-      "vendor.transfer.list",
-      379,
-      217
-    ],
-    [
-      "vendor_boot_stock.img",
+      "payload/612/vendor_boot_stock.img",
       100663296,
-      8676297
+      8676332
     ],
     [
-      "vendor_boot_uvoc.img",
+      "payload/612/vendor_boot_uvoc.img",
       100663296,
-      8675751
+      8675803
     ],
     [
-      "vendor_dlkm.new.dat.br",
-      5972681,
-      5972681
+      "payload/612/vendor_dlkm.img",
+      88477696,
+      20909263
     ],
     [
-      "vendor_dlkm.patch.dat",
-      14005730,
-      14006823
+      "payload/612/vendor_slices/blk_0_1.bin",
+      4096,
+      1188
     ],
     [
-      "vendor_dlkm.transfer.list",
-      3053,
-      1580
+      "payload/612/vendor_slices/blk_144116_11.bin",
+      45056,
+      11600
+    ],
+    [
+      "payload/612/vendor_slices/blk_59002_1.bin",
+      4096,
+      1236
+    ],
+    [
+      "payload/checksums.env",
+      1295,
+      586
+    ],
+    [
+      "payload/odm_slices.txt",
+      707,
+      353
+    ],
+    [
+      "payload/v710/boot.img",
+      100663296,
+      15912303
+    ],
+    [
+      "payload/v710/odm_slices/blk_0_1.bin",
+      4096,
+      1294
+    ],
+    [
+      "payload/v710/odm_slices/blk_466638_1.bin",
+      4096,
+      1491
+    ],
+    [
+      "payload/v710/odm_slices/blk_686862_8.bin",
+      32768,
+      46
+    ],
+    [
+      "payload/v710/system_dlkm.img",
+      15294464,
+      13104065
+    ],
+    [
+      "payload/v710/vendor_boot_stock.img",
+      100663296,
+      32509964
+    ],
+    [
+      "payload/v710/vendor_boot_uvoc.img",
+      100663296,
+      32509291
+    ],
+    [
+      "payload/v710/vendor_dlkm.img",
+      88477696,
+      65097153
+    ],
+    [
+      "payload/v710/vendor_slices/blk_0_1.bin",
+      4096,
+      1189
+    ],
+    [
+      "payload/v710/vendor_slices/blk_144116_11.bin",
+      45056,
+      61
+    ],
+    [
+      "payload/v710/vendor_slices/blk_59002_1.bin",
+      4096,
+      1233
+    ],
+    [
+      "payload/vendor_slices.txt",
+      725,
+      355
     ]
   ]
 }

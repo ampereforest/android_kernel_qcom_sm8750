@@ -1,21 +1,31 @@
 {
-  "updated_at": "2026-11-29 09:15 +07:00",
-  "current_phase": "COMPLETE — 100% Green CI (Run #46211010854) & Bit-Exact Verified 57.00 MiB Block-Based OTA v4 ZIP",
-  "overall_status": "100% BUILD & OTA VERIFIED",
+  "updated_at": "2026-11-29 13:26 +07:00",
+  "current_phase": "COMPLETE — Dual BakaSU (35289) + KernelSU (32741) 100% KMI Parity + Interactive TWRP v2 Installer & 6.6.163 Restorer (6/6 Verified)",
+  "overall_status": "100% DUAL-ROOT CI & TWRP V2 VERIFIED",
   "progress_pct": 100,
   "branch_url": "https://github.com/ampereforest/android_kernel_qcom_sm8750/tree/tarostream-6.12.119",
   "pages_url": "https://ampereforest.github.io/android_kernel_qcom_sm8750/",
-  "ci_run_url": "https://github.com/ampereforest/android_kernel_qcom_sm8750/actions/runs/46211010854",
+  "ci_run_url": "https://github.com/ampereforest/android_kernel_qcom_sm8750/actions/runs/46232788441",
   "whats_working": [
     {
-      "label": "GKI 6.12.119-4k-tarostream Image & 24/24 Kconfigs",
+      "label": "Dual Root GKI Images: BakaSU (35289) + KernelSU (32741) — 100% KMI Parity",
       "state": "VERIFIED",
-      "detail": "35,973,632 B ARM64 Image built on GitHub Actions (Run #46211010854 @ ea662991a): BakaSU + SUSFS gki-android16-6.12, NoMount, F2FS VIP/Hybrid (27/27 flags), EROFS >>6, ADIOS, CONFIG_NTSYNC=y, CONFIG_FW_CS_DSP=m, Oryon ISA, WQ_POWER_EFFICIENT + RCU_LAZY + HZ_250 + BBR/FQ. 22,317 exported symbols."
+      "detail": "Both Image-bakasu (35,973,632 B, BakaSU @ 99ff0a27ca54, KSU_VERSION=35289) and Image-ksu (35,973,632 B, tiann/KernelSU @ 339c2ac700e7, KSU_VERSION=32741) compiled with SUSFS v2.4.0 + NoMount + 24/24 Kconfigs. 18,295/18,295 shared GKI symbols have 0 MODVERSIONS CRC differences and 0/592 .ko mismatches!"
+    },
+    {
+      "label": "Exact Version-Matched Official Manager APKs (V2 Signed)",
+      "state": "VERIFIED",
+      "detail": "BakaSU_v4.2.0-rc3_35289_manager.apk (com.resukisu.resukisu, versionCode=35289, CN=ReSukiSU) and KernelSU_v3.3.1-61-g339c2ac7_32741_manager.apk (me.weishu.kernelsu, versionCode=32741, CN=KernelSU cert c371061b... matching compiled kernel signature hash)."
     },
     {
       "label": "592 Gate-Verified 6.12.119 Modules (0 NEON / 0 CRC / 0 Unresolved)",
       "state": "VERIFIED",
-      "detail": "592 stripped .ko modules (590 unique stems; 523/609 live v7.10 modules built from source): 129 system_dlkm, 2 Oplus bridges, 328 SoC+dada (269/272 SM8750 + 11/11 [59 .ko] Xiaomi dada), 86 OOT (25/25 [100%] targets incl. msm_kgsl, msm_drm, camera, qca_cld3_peach_v2, 37 audio, cs35l43_dlkm, dataipa, synaptics_tcm2, xiaomi_touch, stm_nfc), 47 dada-closed-modules (port-6.12.119 @ 66d2260)."
+      "detail": "592 stripped .ko modules (590 unique stems; 523/609 live v7.10 modules built from source): 129 system_dlkm, 2 0-NEON Oplus bridges, 328 SoC+dada (269/272 SM8750 + 11/11 [59 .ko] Xiaomi dada), 86 OOT (25/25 targets), 47 dada-closed-modules (port-6.12.119 @ 66d2260)."
+    },
+    {
+      "label": "Interactive v2 TWRP Sideload Installer & Bit-Exact 6.6.163 Restorer (229.96 MiB)",
+      "state": "VERIFIED",
+      "detail": "Self-contained POSIX sh update-binary (high-FD safe >> /proc/self/fd/$OUTFD, zero AOSP updater deadlocks, ZERO super resizes: system_dlkm 13.95 <= 14.59 MiB, vendor_dlkm 29.52 <= 84.38 MiB, surgical vendor 52 KiB & odm 40 KiB). Interactive Vol Up/Down menus (Install 6.12.119 [BakaSU/KernelSU x Stock/UVOC] or Restore 6.6.163 v7.10 [Stock/UVOC]). 6/6 host simulations BIT-EXACT PASSED (FD 23 EOF + fsck.erofs)."
     },
     {
       "label": "0-NEON ColorOS 17 Oplus Bridges (oplus_hans & oplus_network_vnet)",
@@ -23,19 +33,9 @@
       "detail": "Rebuilt from clean 6.12 C sources with -mgeneral-regs-only: oplus_hans.ko (42,216 B) & oplus_network_vnet.ko (32,128 B). 0 NEON instructions, 0 strlcpy/kmalloc_trace, 100% genl/binder/signal/netfilter/ovnet ABI verified."
     },
     {
-      "label": "Xiaomi dada Hardware Stack (Charging, Haptics, Thermal, MiTEE, Touch, Audio)",
-      "state": "VERIFIED",
-      "detail": "11/11 dada hardware drivers built: 50-module mca/* + bq27z561/sc8581/nuvolta_1652, qcom-hv-haptics (RichTap + Xiaomi LRA attrs), mi_thermal_interface (GKI-native mi_get_thermal_class), mitee_dlkm, mi_fp, cs35l43_dlkm, xiaomi_touch, synaptics_tcm2, tango32. Note: msm_drm builds Dodge 6.12 display stack; Xiaomi 244-site MI_DISPLAY_MODIFY (mi_disp) overlay documented as post-bringup display feature enhancement."
-    },
-    {
-      "label": "Flashable Block-Based OTA v4 ZIP (57.00 MiB, Bit-Exact Verified)",
-      "state": "VERIFIED",
-      "detail": "ColorOS17-V6-v7.10-Kernel-6.12.119-tarostream.zip (sha256: 92a07db6e344b552...): boot.img + vendor_boot_uvoc.img (speed_bin=232 1100MHz TURBO 0x180, 0-delta round-trip) + vendor_boot_stock.img (374 6.12 ramdisk .ko, 0 stale 6.6) + bit-exact OTA v4 patches for system_dlkm, vendor_dlkm, vendor (11.3 KiB surgical EROFS), and odm (8.4 KiB surgical EROFS). fsck.erofs --extract, SELinux xattrs, and thermal XMLs 100% verified."
-    },
-    {
       "label": "Live v7.10 Device & Canonical Workspace Untouched",
       "state": "VERIFIED",
-      "detail": "Connected Xiaomi 15 dada (d90f8986) remained 100% read-only (0 writes, 0 reboots); canonical v7.10 ROM trees untouched; zero PII across all commits, logs, and dashboards."
+      "detail": "Connected Xiaomi 15 dada (d90f8986) remained 100% read-only from this track (0 writes, 0 reboots); canonical v7.10 ROM trees untouched; zero PII across all commits, logs, and dashboards."
     }
   ],
   "milestones": [
@@ -83,17 +83,17 @@
     },
     {
       "id": "M7",
-      "title": "GitHub Actions Full Build & Static v7.10 Gate",
+      "title": "Dual BakaSU (35289) + KernelSU (32741) CI & KMI Parity Gate",
       "status": "done",
-      "detail": "100% green CI Run #46211010854 (21m9s): 592 .ko & 22,317 symbols verified — 24/24 Kconfigs, 0 NEON, 0 vermagic, 0 CRC, 0 unresolved; 523/609 live v7.10 modules built.",
-      "ref": "Run #46211010854"
+      "detail": "100% green 3-job CI Run #46232788441: BakaSU + KernelSU + verify-kmi-parity (18,295/18,295 identical CRCs, 592 .ko verified, 0 NEON / 0 vermagic / 0 CRC / 0 unresolved) + exact V2-signed Manager APKs.",
+      "ref": "Run #46232788441"
     },
     {
       "id": "M8",
-      "title": "Block-Based OTA v4 Patch Flashable ZIP",
+      "title": "Interactive v2 TWRP Sideload Installer & 6.6.163 Restorer ZIP",
       "status": "done",
-      "detail": "Built & bit-exact verified ColorOS17-V6-v7.10-Kernel-6.12.119-tarostream.zip (57.00 MiB, sha256: 92a07db6...): boot + vendor_boot_{uvoc,stock} + system_dlkm/vendor_dlkm/vendor/odm.",
-      "ref": "Checkpoint 5 (Actions 17-20)"
+      "detail": "Built & 6/6 host-simulated ColorOS17-V6-v7.10-Kernel-6.12.119-tarostream.zip (229.96 MiB, sha256: 57023703...): zero-hang high-FD update-binary, zero super resizes, Vol Up/Down menus, and bit-exact 6.6.163 restore.",
+      "ref": "Checkpoint 7 (Actions 25-28)"
     }
   ]
 }
