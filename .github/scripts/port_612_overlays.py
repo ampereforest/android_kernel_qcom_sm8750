@@ -491,6 +491,16 @@ def overlay_xiaomi_oot(xiaomi_mods: Path, dodge_mods: Path):
             h_dst.parent.mkdir(parents=True, exist_ok=True)
             shutil.copy2(h_src, h_dst)
         fix_612_apis_in_tree(cs_dst)
+        # 6.12 cs_dsp & ASoC API fixes for Xiaomi cs35l43_dlkm
+        wm_c = cs_dst / "wm_adsp.c"
+        if wm_c.exists():
+            wt = wm_c.read_text(errors="replace")
+            wt = wt.replace("cs_dsp->fw_ver", "cs_dsp->wmfw_ver")
+            wt = wt.replace("asoc_rtd_to_codec(", "snd_soc_rtd_to_codec(")
+            if "MODULE_IMPORT_NS(FW_CS_DSP)" not in wt:
+                wt += "\nMODULE_IMPORT_NS(FW_CS_DSP);\n"
+            wm_c.write_text(wt)
+            print("[overlay] Fixed 6.12 cs_dsp->wmfw_ver & snd_soc_rtd_to_codec in cs35l43/wm_adsp.c")
 
     codecs_kb = dodge_mods / "qcom/opensource/audio-kernel/asoc/codecs/Kbuild"
     if codecs_kb.exists():
@@ -511,6 +521,9 @@ def overlay_xiaomi_oot(xiaomi_mods: Path, dodge_mods: Path):
     # 3. Fix $(srctree)/$(src) path doubling in dataipa & datarmnet Kbuilds
     for rel_kb in ("qcom/opensource/dataipa/drivers/platform/msm/Kbuild",
                    "qcom/opensource/dataipa/drivers/platform/msm/Makefile",
+                   "qcom/opensource/dataipa/drivers/platform/msm/ipa/Kbuild",
+                   "qcom/opensource/dataipa/drivers/platform/msm/ipa/ipa_v3/Kbuild",
+                   "qcom/opensource/dataipa/drivers/platform/msm/ipa/ipa_clients/Kbuild",
                    "qcom/opensource/datarmnet/core/Kbuild"):
         kbp = dodge_mods / rel_kb
         if kbp.exists():
@@ -561,12 +574,10 @@ def overlay_xiaomi_oot(xiaomi_mods: Path, dodge_mods: Path):
     syna_xm = xiaomi_mods / "xiaomi/touch-driver/o2/syna_xiaomi_driver.c"
     if syna_xm.exists():
         t = syna_xm.read_text(errors="replace")
-        hdrs = ""
-        if "<linux/vmalloc.h>" not in t:
-            hdrs += "#include <linux/vmalloc.h>\n"
-        if "<linux/spi/spi.h>" not in t:
-            hdrs += "#include <linux/spi/spi.h>\n"
-        if hdrs:
+        # Always prepend <linux/vmalloc.h> and <linux/spi/spi.h> unconditionally
+        # (upstream file only includes spi.h inside #if defined(TOUCH_PLATFORM_XRING)!)
+        hdrs = "#include <linux/vmalloc.h>\n#include <linux/spi/spi.h>\n"
+        if not t.startswith(hdrs):
             t = hdrs + t
         # Guard syna_tmd_signal_work & syna_tcm_enable_touch_raw when optional feature macros are unset
         t = t.replace(
