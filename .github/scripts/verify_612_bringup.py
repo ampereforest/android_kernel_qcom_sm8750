@@ -180,6 +180,7 @@ def main():
     ap.add_argument("--llvm-objdump", default="llvm-objdump")
     ap.add_argument("--llvm-nm", default="llvm-nm")
     ap.add_argument("--llvm-objcopy", default="llvm-objcopy")
+    ap.add_argument("--gki-only", action="store_true", help="Skip OOT ColorOS bridge presence check (for GKI-only variant job)")
     ap.add_argument("--report", required=True, type=Path)
     args = ap.parse_args()
 
@@ -247,10 +248,11 @@ def main():
         if missing_syms:
             unresolved_summary[ko.name] = missing_syms[:10]
 
-    # Required ColorOS 17 bridges MUST be present & 0-NEON
-    for req in ("oplus_hans.ko", "oplus_network_vnet.ko"):
-        if req not in ko_names:
-            errors.append(f"Required ColorOS 17 bridge missing: {req}")
+    # Required ColorOS 17 bridges MUST be present & 0-NEON (in full bring-up job)
+    if not args.gki_only:
+        for req in ("oplus_hans.ko", "oplus_network_vnet.ko"):
+            if req not in ko_names:
+                errors.append(f"Required ColorOS 17 bridge missing: {req}")
 
     if neon_violations:
         errors.append(f"UNPROTECTED NEON DETECTED in {len(neon_violations)} modules: {neon_violations[:10]}")

@@ -775,6 +775,7 @@ jobs:
             --llvm-objdump "${RUNNER_TEMP}/clang/bin/llvm-objdump" \
             --llvm-nm "${RUNNER_TEMP}/clang/bin/llvm-nm" \
             --llvm-objcopy "${RUNNER_TEMP}/clang/bin/llvm-objcopy" \
+            --gki-only \
             --report dist/ksu_verification_report.json
           cat dist/ksu_verification_report.json
 
