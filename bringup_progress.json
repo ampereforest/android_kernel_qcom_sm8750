@@ -1,0 +1,99 @@
+{
+  "updated_at": "2026-11-29 09:15 +07:00",
+  "current_phase": "COMPLETE — 100% Green CI (Run #46211010854) & Bit-Exact Verified 57.00 MiB Block-Based OTA v4 ZIP",
+  "overall_status": "100% BUILD & OTA VERIFIED",
+  "progress_pct": 100,
+  "branch_url": "https://github.com/ampereforest/android_kernel_qcom_sm8750/tree/tarostream-6.12.119",
+  "pages_url": "https://ampereforest.github.io/android_kernel_qcom_sm8750/",
+  "ci_run_url": "https://github.com/ampereforest/android_kernel_qcom_sm8750/actions/runs/46211010854",
+  "whats_working": [
+    {
+      "label": "GKI 6.12.119-4k-tarostream Image & 24/24 Kconfigs",
+      "state": "VERIFIED",
+      "detail": "35,973,632 B ARM64 Image built on GitHub Actions (Run #46211010854 @ ea662991a): BakaSU + SUSFS gki-android16-6.12, NoMount, F2FS VIP/Hybrid (27/27 flags), EROFS >>6, ADIOS, CONFIG_NTSYNC=y, CONFIG_FW_CS_DSP=m, Oryon ISA, WQ_POWER_EFFICIENT + RCU_LAZY + HZ_250 + BBR/FQ. 22,317 exported symbols."
+    },
+    {
+      "label": "592 Gate-Verified 6.12.119 Modules (0 NEON / 0 CRC / 0 Unresolved)",
+      "state": "VERIFIED",
+      "detail": "592 stripped .ko modules (590 unique stems; 523/609 live v7.10 modules built from source): 129 system_dlkm, 2 Oplus bridges, 328 SoC+dada (269/272 SM8750 + 11/11 [59 .ko] Xiaomi dada), 86 OOT (25/25 [100%] targets incl. msm_kgsl, msm_drm, camera, qca_cld3_peach_v2, 37 audio, cs35l43_dlkm, dataipa, synaptics_tcm2, xiaomi_touch, stm_nfc), 47 dada-closed-modules (port-6.12.119 @ 66d2260)."
+    },
+    {
+      "label": "0-NEON ColorOS 17 Oplus Bridges (oplus_hans & oplus_network_vnet)",
+      "state": "VERIFIED",
+      "detail": "Rebuilt from clean 6.12 C sources with -mgeneral-regs-only: oplus_hans.ko (42,216 B) & oplus_network_vnet.ko (32,128 B). 0 NEON instructions, 0 strlcpy/kmalloc_trace, 100% genl/binder/signal/netfilter/ovnet ABI verified."
+    },
+    {
+      "label": "Xiaomi dada Hardware Stack (Charging, Haptics, Thermal, MiTEE, Touch, Audio)",
+      "state": "VERIFIED",
+      "detail": "11/11 dada hardware drivers built: 50-module mca/* + bq27z561/sc8581/nuvolta_1652, qcom-hv-haptics (RichTap + Xiaomi LRA attrs), mi_thermal_interface (GKI-native mi_get_thermal_class), mitee_dlkm, mi_fp, cs35l43_dlkm, xiaomi_touch, synaptics_tcm2, tango32. Note: msm_drm builds Dodge 6.12 display stack; Xiaomi 244-site MI_DISPLAY_MODIFY (mi_disp) overlay documented as post-bringup display feature enhancement."
+    },
+    {
+      "label": "Flashable Block-Based OTA v4 ZIP (57.00 MiB, Bit-Exact Verified)",
+      "state": "VERIFIED",
+      "detail": "ColorOS17-V6-v7.10-Kernel-6.12.119-tarostream.zip (sha256: 92a07db6e344b552...): boot.img + vendor_boot_uvoc.img (speed_bin=232 1100MHz TURBO 0x180, 0-delta round-trip) + vendor_boot_stock.img (374 6.12 ramdisk .ko, 0 stale 6.6) + bit-exact OTA v4 patches for system_dlkm, vendor_dlkm, vendor (11.3 KiB surgical EROFS), and odm (8.4 KiB surgical EROFS). fsck.erofs --extract, SELinux xattrs, and thermal XMLs 100% verified."
+    },
+    {
+      "label": "Live v7.10 Device & Canonical Workspace Untouched",
+      "state": "VERIFIED",
+      "detail": "Connected Xiaomi 15 dada (d90f8986) remained 100% read-only (0 writes, 0 reboots); canonical v7.10 ROM trees untouched; zero PII across all commits, logs, and dashboards."
+    }
+  ],
+  "milestones": [
+    {
+      "id": "M1",
+      "title": "Live v7.10 Device Snapshot & 639-Module Inventory",
+      "status": "done",
+      "detail": "Read-only capture of /proc/modules (609 live), config.gz, vendor_boot ramdisk (437 .ko), DTB #0 UVOC diff, and ColorOS ELF consumers.",
+      "ref": "Checkpoint 1 (Actions 1-4)"
+    },
+    {
+      "id": "M2",
+      "title": "6.6 -> 6.12.119 Breaking API & Wire ABI Audit",
+      "status": "done",
+      "detail": "Verified 5,388 GKI symbols, strlcpy/no_llseek/ctl_table/.remove/vmscan deltas, and decoded oplus_hans & oplus_network_vnet wire structs.",
+      "ref": "Checkpoint 2 (Actions 5-8)"
+    },
+    {
+      "id": "M3",
+      "title": "AOSP 6.12.119 Orphan Base & ext4 Loop Recovery",
+      "status": "done",
+      "detail": "Bootstrapped tarostream-6.12.119 (c0789dc5b2) via GitHub Actions and isolated local git checkouts inside 16 GB ext4 loop image.",
+      "ref": "Run #46036582028"
+    },
+    {
+      "id": "M4",
+      "title": "Live GitHub Pages Compatibility Matrix",
+      "status": "done",
+      "detail": "Published interactive 30-subsystem & 639-module dashboard with live milestone tracking to ampereforest.github.io.",
+      "ref": "gh-pages (Live)"
+    },
+    {
+      "id": "M5",
+      "title": "tarostream-6.12.119 Kernel Core + Dada Drivers Port",
+      "status": "done",
+      "detail": "Ported SUSFS gki-android16-6.12, NoMount, F2FS VIP/Hybrid, EROFS >>6, ADIOS, NTsync, cs_dsp, Oryon ISA, thermal/power Kconfigs, and 11/11 dada drivers (59 .ko).",
+      "ref": "Checkpoint 3 (Actions 9-12)"
+    },
+    {
+      "id": "M6",
+      "title": "OOT Modules (25/25), dada-closed-modules & 0-NEON Oplus Bridges",
+      "status": "done",
+      "detail": "Pushed port-6.12.119 @ 66d2260 (47 .ko), Dodge+Xiaomi 25/25 OOT (86 .ko incl. cs35l43_dlkm, dataipa, synaptics_tcm2), and 0-NEON oplus_hans & oplus_network_vnet.",
+      "ref": "ea662991a / 66d2260"
+    },
+    {
+      "id": "M7",
+      "title": "GitHub Actions Full Build & Static v7.10 Gate",
+      "status": "done",
+      "detail": "100% green CI Run #46211010854 (21m9s): 592 .ko & 22,317 symbols verified — 24/24 Kconfigs, 0 NEON, 0 vermagic, 0 CRC, 0 unresolved; 523/609 live v7.10 modules built.",
+      "ref": "Run #46211010854"
+    },
+    {
+      "id": "M8",
+      "title": "Block-Based OTA v4 Patch Flashable ZIP",
+      "status": "done",
+      "detail": "Built & bit-exact verified ColorOS17-V6-v7.10-Kernel-6.12.119-tarostream.zip (57.00 MiB, sha256: 92a07db6...): boot + vendor_boot_{uvoc,stock} + system_dlkm/vendor_dlkm/vendor/odm.",
+      "ref": "Checkpoint 5 (Actions 17-20)"
+    }
+  ]
+}

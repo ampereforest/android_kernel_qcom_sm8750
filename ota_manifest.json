@@ -1,0 +1,301 @@
+{
+  "kernel_release": "6.12.119-4k-tarostream",
+  "device": "dada",
+  "rom_baseline": "ColorOS 17 V6 Port MOD v7.10 (PLZ110_11.C.17_1170_202611272230)",
+  "boot": {
+    "file": "boot.img",
+    "size": 100663296,
+    "sha256": "557e9cbffcd581f448ae9131f1f7a27ef16176436449a764e54905c384c65e7b",
+    "kernel_image_bytes": 35973632,
+    "vermagic_verified": true
+  },
+  "vendor_boot": {
+    "vendor_boot_stock": {
+      "file": "vendor_boot_stock.img",
+      "size": 100663296,
+      "sha256": "98bd0acd81a0864ca75f784c68e88f5f0e5dda979acf4f8d38563b158968c323"
+    },
+    "vendor_boot_uvoc": {
+      "file": "vendor_boot_uvoc.img",
+      "size": 100663296,
+      "sha256": "b700352d3ba64bf15a94231964b97e25fcb6860bd449b2d29429085a90553115"
+    },
+    "ramdisk_orig_ko_count": 437,
+    "ramdisk_612_ko_count": 374,
+    "ramdisk_replaced_count": 371,
+    "ramdisk_dep_closure_added": 3,
+    "ramdisk_removed_stale_66_count": 67,
+    "ramdisk_modules_load_count": 126,
+    "ramdisk_modules_load_recovery_count": 372,
+    "uvoc_dtb_roundtrip_verified": true
+  },
+  "partitions": {
+    "system_dlkm": {
+      "partition": "system_dlkm",
+      "src_size": 15294464,
+      "new_size": 16138240,
+      "fits_in_v710_slot": false,
+      "erofs_fsck_passed": true,
+      "selinux_xattrs_verified": {
+        "lib/modules/6.12.119-4k-tarostream/modules.dep": "u:object_r:system_dlkm_file:s0",
+        "etc/build.prop": "u:object_r:system_dlkm_file:s0"
+      },
+      "ota_v4_roundtrip_sha256_verified": true,
+      "mod_stats": {
+        "installed_612_system_dlkm_ko": 111,
+        "modules_load_count": 111,
+        "kver_dir": "6.12.119-4k-tarostream"
+      },
+      "ota_stats": {
+        "partition": "system_dlkm",
+        "src_size": 15294464,
+        "tgt_size": 16138240,
+        "tgt_blocks": 3940,
+        "identical_blocks": 8,
+        "moved_blocks": 1796,
+        "move_cmds": 8,
+        "max_stash_blocks": 0,
+        "bsdiff_runs": 3,
+        "bsdiff_blocks": 513,
+        "new_blocks": 1623,
+        "zero_blocks": 0,
+        "transfer_list_bytes": 965,
+        "patch_dat_bytes": 1424713,
+        "new_dat_br_bytes": 5852020
+      }
+    },
+    "vendor_dlkm": {
+      "partition": "vendor_dlkm",
+      "src_size": 88477696,
+      "new_size": 30953472,
+      "fits_in_v710_slot": true,
+      "erofs_fsck_passed": true,
+      "selinux_xattrs_verified": {
+        "lib/modules/modules.dep": "u:object_r:vendor_file:s0",
+        "lib/modules/modules.blocklist": "u:object_r:vendor_file:s0"
+      },
+      "ota_v4_roundtrip_sha256_verified": true,
+      "mod_stats": {
+        "orig_v710_ko": 394,
+        "replaced_612_ko": 335,
+        "added_612_ko": 139,
+        "removed_stale_66_ko": 59,
+        "final_612_ko": 474,
+        "modules_load_count": 471,
+        "blocklist_rules_respected": 60
+      },
+      "ota_stats": {
+        "partition": "vendor_dlkm",
+        "src_size": 88477696,
+        "tgt_size": 30953472,
+        "tgt_blocks": 7557,
+        "identical_blocks": 8,
+        "moved_blocks": 0,
+        "move_cmds": 0,
+        "max_stash_blocks": 0,
+        "bsdiff_runs": 23,
+        "bsdiff_blocks": 5501,
+        "new_blocks": 2048,
+        "zero_blocks": 0,
+        "transfer_list_bytes": 3053,
+        "patch_dat_bytes": 14005730,
+        "new_dat_br_bytes": 5972681
+      }
+    },
+    "vendor": {
+      "partition": "vendor",
+      "src_size": 607125504,
+      "new_size": 607125504,
+      "fits_in_v710_slot": true,
+      "erofs_fsck_passed": true,
+      "selinux_xattrs_verified": {
+        "etc/hans/oplus_hans.ko": "u:object_r:vendor_file:s0",
+        "build.prop": "u:object_r:vendor_file:s0"
+      },
+      "ota_v4_roundtrip_sha256_verified": true,
+      "mod_stats": {
+        "method": "surgical_erofs_flat_plain",
+        "replaced": "etc/hans/oplus_hans.ko",
+        "nid": 7552381,
+        "old_size": 39128,
+        "new_size": 42216,
+        "appended_blocks_start": 144116,
+        "appended_blocks_count": 11,
+        "new_sb_blocks": 144127,
+        "slot_total_blocks": 148224,
+        "mounted_readback_sha256_verified": true,
+        "mounted_readback_sha256": "0fb4a3d5b1771dd03f1324843edb50e76c95638f7525dde5941ef1550773b4b6",
+        "preserved_configs": {
+          "etc/perf/thermalbreakboostconfig.xml": "157f66fac370a8207d165c80c191aacffc7b3e522bb4021b08c7bb23b08fa8f7"
+        }
+      },
+      "ota_stats": {
+        "partition": "vendor",
+        "src_size": 607125504,
+        "tgt_size": 607125504,
+        "tgt_blocks": 148224,
+        "identical_blocks": 148211,
+        "moved_blocks": 0,
+        "move_cmds": 0,
+        "max_stash_blocks": 0,
+        "bsdiff_runs": 3,
+        "bsdiff_blocks": 13,
+        "new_blocks": 0,
+        "zero_blocks": 0,
+        "transfer_list_bytes": 379,
+        "patch_dat_bytes": 11612,
+        "new_dat_br_bytes": 1
+      }
+    },
+    "odm": {
+      "partition": "odm",
+      "src_size": 2831155200,
+      "new_size": 2831155200,
+      "fits_in_v710_slot": true,
+      "erofs_fsck_passed": true,
+      "selinux_xattrs_verified": {
+        "lib/modules/oplus_network_vnet.ko": "u:object_r:vendor_file:s0",
+        "etc/build.prop": "u:object_r:vendor_configs_file:s0"
+      },
+      "ota_v4_roundtrip_sha256_verified": true,
+      "mod_stats": {
+        "method": "surgical_erofs_flat_plain",
+        "replaced": "lib/modules/oplus_network_vnet.ko",
+        "nid": 59729693,
+        "old_size": 27632,
+        "new_size": 32128,
+        "appended_blocks_start": 686862,
+        "appended_blocks_count": 8,
+        "new_sb_blocks": 686870,
+        "slot_total_blocks": 691200,
+        "mounted_readback_sha256_verified": true,
+        "mounted_readback_sha256": "1e086adde21183d9c46fce4201fb5b90bc5882fed57c6409eb1ad42218a2ab5a",
+        "preserved_configs": {
+          "etc/thermalbreakboostconfig.xml": "262d586aab652866ecf82d5670956c5e8415351c9c2c5fc46172c198a99e72e1"
+        }
+      },
+      "ota_stats": {
+        "partition": "odm",
+        "src_size": 2831155200,
+        "tgt_size": 2831155200,
+        "tgt_blocks": 691200,
+        "identical_blocks": 691190,
+        "moved_blocks": 0,
+        "move_cmds": 0,
+        "max_stash_blocks": 0,
+        "bsdiff_runs": 3,
+        "bsdiff_blocks": 10,
+        "new_blocks": 0,
+        "zero_blocks": 0,
+        "transfer_list_bytes": 381,
+        "patch_dat_bytes": 8620,
+        "new_dat_br_bytes": 1
+      }
+    }
+  },
+  "zip_path": "/run/media/low/Local Disk/Project1/kernel-6.12-bringup/release/ColorOS17-V6-v7.10-Kernel-6.12.119-tarostream.zip",
+  "zip_bytes": 59764967,
+  "zip_sha256": "92a07db6e344b5522dc20f78ff7ebfe0cd9186ed14e80a071095e560e62803ee",
+  "zip_entries": [
+    [
+      "META-INF/com/google/android/update-binary",
+      481,
+      330
+    ],
+    [
+      "META-INF/com/google/android/updater-script",
+      2272,
+      666
+    ],
+    [
+      "OTA_MANIFEST.json",
+      6361,
+      1594
+    ],
+    [
+      "boot.img",
+      100663296,
+      15128580
+    ],
+    [
+      "dtb_0_uvoc_verified.diff",
+      2986,
+      452
+    ],
+    [
+      "dynamic_partitions_op_list",
+      28,
+      30
+    ],
+    [
+      "odm.new.dat.br",
+      1,
+      1
+    ],
+    [
+      "odm.patch.dat",
+      8620,
+      8459
+    ],
+    [
+      "odm.transfer.list",
+      381,
+      213
+    ],
+    [
+      "system_dlkm.new.dat.br",
+      5852020,
+      5852020
+    ],
+    [
+      "system_dlkm.patch.dat",
+      1424713,
+      1424894
+    ],
+    [
+      "system_dlkm.transfer.list",
+      965,
+      515
+    ],
+    [
+      "vendor.new.dat.br",
+      1,
+      1
+    ],
+    [
+      "vendor.patch.dat",
+      11612,
+      11457
+    ],
+    [
+      "vendor.transfer.list",
+      379,
+      217
+    ],
+    [
+      "vendor_boot_stock.img",
+      100663296,
+      8676297
+    ],
+    [
+      "vendor_boot_uvoc.img",
+      100663296,
+      8675751
+    ],
+    [
+      "vendor_dlkm.new.dat.br",
+      5972681,
+      5972681
+    ],
+    [
+      "vendor_dlkm.patch.dat",
+      14005730,
+      14006823
+    ],
+    [
+      "vendor_dlkm.transfer.list",
+      3053,
+      1580
+    ]
+  ]
+}

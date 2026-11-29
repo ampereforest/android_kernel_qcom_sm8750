@@ -1,0 +1,40 @@
+{
+  "image_present": true,
+  "image_bytes": 35973632,
+  "image_has_612_tarostream": true,
+  "symvers_loaded": 22317,
+  "total_ko_built": 592,
+  "unique_ko_stems_built": 590,
+  "live_v710_modules_total": 609,
+  "live_v710_modules_built_count": 523,
+  "ci_gate_passed": true,
+  "ci_neon_violations": [],
+  "vermagic_mismatches": [],
+  "crc_mismatches": [],
+  "oplus_bridges_audit": {
+    "oplus_hans": {
+      "size": 42216,
+      "vermagic": "6.12.119-4k-tarostream SMP preempt mod_unload modversions aarch64",
+      "has_genl_name": true,
+      "has_binder_trans_hook": true,
+      "has_signal_hook": true,
+      "has_freezer_active": true,
+      "has_nf_register": true,
+      "has_no_strlcpy": true,
+      "has_no_kmalloc_trace": true
+    },
+    "oplus_network_vnet": {
+      "size": 32128,
+      "vermagic": "6.12.119-4k-tarostream SMP preempt mod_unload modversions aarch64",
+      "has_ovnet_str": true,
+      "has_sysctl_path": true,
+      "has_register_net_sysctl": true,
+      "has_netif_receive_skb_core": true,
+      "has_neigh_xmit": true
+    }
+  },
+  "dts_built": [
+    "sun-v2.dtb",
+    "sun.dtb"
+  ]
+}
