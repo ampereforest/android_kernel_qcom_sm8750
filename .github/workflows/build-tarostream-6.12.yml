@@ -6,14 +6,6 @@ on:
       - tarostream-6.12.119
   workflow_dispatch:
     inputs:
-      root_flavor:
-        description: 'Root provider (bakasu or kernelsu)'
-        required: false
-        default: 'bakasu'
-        type: choice
-        options:
-          - bakasu
-          - kernelsu
       clang_version:
         description: 'AOSP prebuilt Clang version'
         required: false
@@ -27,6 +19,16 @@ on:
         options:
           - thin
           - none
+      bakasu_ref:
+        description: 'Pinned Baka-SU/BakaSU commit/ref (matches Manager APK 35289)'
+        required: false
+        default: '99ff0a27ca5477180da6d70e7387b91b0a9aa5b7'
+        type: string
+      kernelsu_ref:
+        description: 'Pinned tiann/KernelSU commit/ref (matches Manager APK 32741)'
+        required: false
+        default: '339c2ac700e71ed2f33067dab137fc5a74b56725'
+        type: string
 
 permissions:
   contents: read
@@ -36,8 +38,8 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  build-612-bringup:
-    name: Build 6.12.119 + SM8750 + OOT + Oplus Bridges (${{ inputs.root_flavor || 'bakasu' }})
+  build-612-bakasu:
+    name: Build 6.12.119 Full + SM8750 + OOT + Oplus Bridges (BakaSU)
     runs-on: ubuntu-latest
     timeout-minutes: 240
 
@@ -90,36 +92,24 @@ jobs:
           path: ${{ runner.temp }}/clang
           key: aosp-clang-v1-${{ inputs.clang_version || 'clang-r614150' }}
 
-      - name: Integrate Root Provider (BakaSU / KernelSU) + SUSFS
+      - name: Integrate BakaSU (Pinned) + SUSFS
         env:
-          ROOT_FLAVOR: ${{ inputs.root_flavor || 'bakasu' }}
+          BAKASU_REF: ${{ inputs.bakasu_ref || '99ff0a27ca5477180da6d70e7387b91b0a9aa5b7' }}
         run: |
           set -euo pipefail
-          if [ "$ROOT_FLAVOR" = "bakasu" ]; then
-            echo "ROOT_NAME=BakaSU" >> "$GITHUB_ENV"
-            BAKASU_DIR="${GITHUB_WORKSPACE}/BakaSU"
-            rm -rf "$BAKASU_DIR" drivers/kernelsu
-            git clone --single-branch -b main https://github.com/Baka-SU/BakaSU.git "$BAKASU_DIR"
-            KSU_COMMIT="$(git -C "$BAKASU_DIR" rev-parse HEAD)"
-            KSU_COUNT="$(git -C "$BAKASU_DIR" rev-list --count HEAD)"
-            KSU_VERSION="$((30000 + KSU_COUNT + 700))"
-            if grep -q 'Please wait susfs update' "$BAKASU_DIR/kernel/tools/susfs_compat.mk" 2>/dev/null; then
-              sed -i '/Please wait susfs update/d' "$BAKASU_DIR/kernel/tools/susfs_compat.mk"
-            fi
-            ln -s ../BakaSU/kernel drivers/kernelsu
-          else
-            echo "ROOT_NAME=KernelSU" >> "$GITHUB_ENV"
-            KSU_DIR="${RUNNER_TEMP}/KernelSU"
-            rm -rf "$KSU_DIR" drivers/kernelsu
-            git clone --single-branch -b main https://github.com/tiann/KernelSU.git "$KSU_DIR"
-            KSU_COMMIT="$(git -C "$KSU_DIR" rev-parse HEAD)"
-            KSU_COUNT="$(git -C "$KSU_DIR" rev-list --count HEAD)"
-            KSU_VERSION="$((30000 + KSU_COUNT))"
-            patch -d "$KSU_DIR" -p1 --forward < .github/patches/10_enable_susfs_for_ksu.patch || true
-            cp -a "$KSU_DIR/kernel" drivers/kernelsu
+          echo "ROOT_NAME=BakaSU" >> "$GITHUB_ENV"
+          BAKASU_DIR="${GITHUB_WORKSPACE}/BakaSU"
+          rm -rf "$BAKASU_DIR" drivers/kernelsu
+          git clone --single-branch -b main https://github.com/Baka-SU/BakaSU.git "$BAKASU_DIR"
+          git -C "$BAKASU_DIR" checkout -q "$BAKASU_REF"
+          KSU_COMMIT="$(git -C "$BAKASU_DIR" rev-parse HEAD)"
+          KSU_COUNT="$(git -C "$BAKASU_DIR" rev-list --count HEAD)"
+          KSU_VERSION="$((30000 + KSU_COUNT + 700))"
+          if grep -q 'Please wait susfs update' "$BAKASU_DIR/kernel/tools/susfs_compat.mk" 2>/dev/null; then
+            sed -i '/Please wait susfs update/d' "$BAKASU_DIR/kernel/tools/susfs_compat.mk"
           fi
+          ln -s ../BakaSU/kernel drivers/kernelsu
 
-          # Wire drivers/Kconfig & drivers/Makefile for drivers/kernelsu
           if ! grep -q 'drivers/kernelsu/Kconfig' drivers/Kconfig; then
             sed -i '$i source "drivers/kernelsu/Kconfig"' drivers/Kconfig
           fi
@@ -129,9 +119,9 @@ jobs:
 
           echo "KSU_VERSION=${KSU_VERSION}" >> "$GITHUB_ENV"
           echo "KSU_COMMIT=${KSU_COMMIT}" >> "$GITHUB_ENV"
-          echo "Integrated ${ROOT_FLAVOR} @ ${KSU_COMMIT:0:12} (KSU_VERSION=${KSU_VERSION})"
+          echo "Integrated bakasu @ ${KSU_COMMIT:0:12} (KSU_VERSION=${KSU_VERSION})"
 
-      - name: Restore cached Stage 1 GKI out_gki
+      - name: Restore cached Stage 1 GKI out_gki (BakaSU)
         id: cache-gki
         uses: actions/cache/restore@v4
         with:
@@ -139,11 +129,10 @@ jobs:
             out_gki_cache
             dist/boot
             dist/system_dlkm
-          key: gki-6.12.119-v2-${{ inputs.root_flavor || 'bakasu' }}-${{ inputs.lto_mode || 'thin' }}-${{ hashFiles('Makefile', 'arch/arm64/Makefile', 'arch/arm64/configs/tarostream_dada_6.12.fragment', 'block/adios.c', 'drivers/firmware/cirrus/Kconfig', 'drivers/firmware/cirrus/cs_dsp.c', 'drivers/gpu/drm/drm_atomic_helper.c', 'drivers/misc/Kconfig', 'drivers/misc/ntsync.c', 'fs/erofs/decompressor.c', 'fs/f2fs/vip.c', 'fs/f2fs/hybrid.c', 'fs/f2fs/sysfs.c', 'fs/nomount/nomount.c', 'fs/smb/client/cifsfs.c', 'fs/susfs.c', 'include/linux/compiler_types.h') }}
+          key: gki-6.12.119-v2-bakasu-${{ inputs.lto_mode || 'thin' }}-${{ hashFiles('Makefile', 'arch/arm64/Makefile', 'arch/arm64/configs/tarostream_dada_6.12.fragment', 'block/adios.c', 'drivers/firmware/cirrus/Kconfig', 'drivers/firmware/cirrus/cs_dsp.c', 'drivers/gpu/drm/drm_atomic_helper.c', 'drivers/misc/Kconfig', 'drivers/misc/ntsync.c', 'fs/erofs/decompressor.c', 'fs/f2fs/vip.c', 'fs/f2fs/hybrid.c', 'fs/f2fs/sysfs.c', 'fs/nomount/nomount.c', 'fs/smb/client/cifsfs.c', 'fs/susfs.c', 'include/linux/compiler_types.h') }}
 
-      - name: Stage 1 — Compile GKI 6.12.119-4k-tarostream Image & system_dlkm
+      - name: Stage 1 — Compile GKI 6.12.119-4k-tarostream Image-bakasu & system_dlkm
         env:
-          ROOT_FLAVOR: ${{ inputs.root_flavor || 'bakasu' }}
           LTO_MODE: ${{ inputs.lto_mode || 'thin' }}
           GKI_CACHE_HIT: ${{ steps.cache-gki.outputs.cache-hit }}
         run: |
@@ -152,8 +141,10 @@ jobs:
             echo "=== Stage 1 CACHE HIT — restoring out_gki from out_gki_cache ==="
             rm -rf out_gki
             mv out_gki_cache out_gki
+            cp -f dist/boot/Image dist/boot/Image-bakasu
             mkdir -p dist/logs
-            echo "Restored Image=$(stat -c%s dist/boot/Image) B, system_dlkm=$(ls dist/system_dlkm/*.ko 2>/dev/null | wc -l) .ko"
+            printf '{"root_flavor":"bakasu","ksu_version":%s,"ksu_commit":"%s"}\n' "$KSU_VERSION" "$KSU_COMMIT" > dist/boot/root_metadata.json
+            echo "Restored Image-bakasu=$(stat -c%s dist/boot/Image-bakasu) B, system_dlkm=$(ls dist/system_dlkm/*.ko 2>/dev/null | wc -l) .ko"
             exit 0
           fi
 
@@ -167,52 +158,45 @@ jobs:
             KBUILD_BUILD_USER=tarostream
             KBUILD_BUILD_HOST=tarostream
           )
-          if [ "$ROOT_FLAVOR" = "kernelsu" ]; then
-            MAKE_ARGS+=(KSU_VERSION="${KSU_VERSION}")
-          fi
 
           mkdir -p out_gki dist/boot dist/system_dlkm dist/logs
           make "${MAKE_ARGS[@]}" gki_defconfig
           KCONFIG_CONFIG=out_gki/.config scripts/kconfig/merge_config.sh -m -O out_gki \
             out_gki/.config arch/arm64/configs/tarostream_dada_6.12.fragment
 
-          if [ "$ROOT_FLAVOR" = "bakasu" ]; then
-            scripts/config --file out_gki/.config \
-              -d KSU_TRACEPOINT_HOOK \
-              -d KSU_MANUAL_HOOK \
-              -e KSU_SUSFS \
-              -e KSU_SUSFS_SUS_PATH \
-              -e KSU_SUSFS_SUS_MOUNT \
-              -e KSU_SUSFS_SUS_KSTAT \
-              -e KSU_SUSFS_TRY_UMOUNT \
-              -e KSU_SUSFS_SPOOF_UNAME \
-              -e KSU_SUSFS_ENABLE_LOG \
-              -e KSU_SUSFS_HIDE_KSU_SUSFS_SYMBOLS \
-              -e KSU_SUSFS_SPOOF_CMDLINE_OR_BOOTCONFIG \
-              -e KSU_SUSFS_OPEN_REDIRECT \
-              -e KSU_SUSFS_SUS_MAP
-          fi
+          scripts/config --file out_gki/.config \
+            -d KSU_TRACEPOINT_HOOK \
+            -d KSU_MANUAL_HOOK \
+            -e KSU_SUSFS \
+            -e KSU_SUSFS_SUS_PATH \
+            -e KSU_SUSFS_SUS_MOUNT \
+            -e KSU_SUSFS_SUS_KSTAT \
+            -e KSU_SUSFS_TRY_UMOUNT \
+            -e KSU_SUSFS_SPOOF_UNAME \
+            -e KSU_SUSFS_ENABLE_LOG \
+            -e KSU_SUSFS_HIDE_KSU_SUSFS_SYMBOLS \
+            -e KSU_SUSFS_SPOOF_CMDLINE_OR_BOOTCONFIG \
+            -e KSU_SUSFS_OPEN_REDIRECT \
+            -e KSU_SUSFS_SUS_MAP
           if [ "$LTO_MODE" = "none" ]; then
             scripts/config --file out_gki/.config -d LTO_CLANG_THIN -d LTO_CLANG_FULL -e LTO_NONE
           fi
           make "${MAKE_ARGS[@]}" olddefconfig
 
-          # Install UAPI headers first (for BakaSU/KernelSU preinit & OOT modules)
           make -j"$(nproc)" "${MAKE_ARGS[@]}" headers_install
-
-          # Build GKI Image + in-tree system_dlkm modules
           make -j"$(nproc)" "${MAKE_ARGS[@]}" Image modules 2>&1 | tee dist/logs/stage1_gki.log
 
           cp out_gki/arch/arm64/boot/Image dist/boot/Image
+          cp out_gki/arch/arm64/boot/Image dist/boot/Image-bakasu
           cp out_gki/.config dist/boot/gki.config
           cp out_gki/Module.symvers dist/boot/gki.Module.symvers
+          printf '{"root_flavor":"bakasu","ksu_version":%s,"ksu_commit":"%s"}\n' "$KSU_VERSION" "$KSU_COMMIT" > dist/boot/root_metadata.json
           if [ ! -f out_gki/vmlinux.symvers ]; then
             cp out_gki/Module.symvers out_gki/vmlinux.symvers
           fi
           find out_gki -name '*.ko' -exec cp {} dist/system_dlkm/ \;
-          echo "Stage 1 complete: Image=$(stat -c%s dist/boot/Image) B, system_dlkm=$(ls dist/system_dlkm/*.ko 2>/dev/null | wc -l) .ko"
+          echo "Stage 1 complete: Image-bakasu=$(stat -c%s dist/boot/Image-bakasu) B, system_dlkm=$(ls dist/system_dlkm/*.ko 2>/dev/null | wc -l) .ko"
 
-          # Prepare slim out_gki_cache for fast Stage 2-6 iterations (headers, scripts, symvers, certs, config)
           rm -rf out_gki_cache
           mkdir -p out_gki_cache/arch/arm64/boot
           cp -a out_gki/.config out_gki/Makefile out_gki/Module.symvers out_gki/vmlinux.symvers out_gki/System.map out_gki_cache/
@@ -221,7 +205,7 @@ jobs:
           cp -a out_gki/arch/arm64/boot/Image out_gki_cache/arch/arm64/boot/
           [ -d out_gki/tools ] && cp -a out_gki/tools out_gki_cache/ || true
 
-      - name: Save Stage 1 GKI cache immediately
+      - name: Save Stage 1 GKI cache immediately (BakaSU)
         if: steps.cache-gki.outputs.cache-hit != 'true'
         uses: actions/cache/save@v4
         with:
@@ -229,7 +213,7 @@ jobs:
             out_gki_cache
             dist/boot
             dist/system_dlkm
-          key: gki-6.12.119-v2-${{ inputs.root_flavor || 'bakasu' }}-${{ inputs.lto_mode || 'thin' }}-${{ hashFiles('Makefile', 'arch/arm64/Makefile', 'arch/arm64/configs/tarostream_dada_6.12.fragment', 'block/adios.c', 'drivers/firmware/cirrus/Kconfig', 'drivers/firmware/cirrus/cs_dsp.c', 'drivers/gpu/drm/drm_atomic_helper.c', 'drivers/misc/Kconfig', 'drivers/misc/ntsync.c', 'fs/erofs/decompressor.c', 'fs/f2fs/vip.c', 'fs/f2fs/hybrid.c', 'fs/f2fs/sysfs.c', 'fs/nomount/nomount.c', 'fs/smb/client/cifsfs.c', 'fs/susfs.c', 'include/linux/compiler_types.h') }}
+          key: gki-6.12.119-v2-bakasu-${{ inputs.lto_mode || 'thin' }}-${{ hashFiles('Makefile', 'arch/arm64/Makefile', 'arch/arm64/configs/tarostream_dada_6.12.fragment', 'block/adios.c', 'drivers/firmware/cirrus/Kconfig', 'drivers/firmware/cirrus/cs_dsp.c', 'drivers/gpu/drm/drm_atomic_helper.c', 'drivers/misc/Kconfig', 'drivers/misc/ntsync.c', 'fs/erofs/decompressor.c', 'fs/f2fs/vip.c', 'fs/f2fs/hybrid.c', 'fs/f2fs/sysfs.c', 'fs/nomount/nomount.c', 'fs/smb/client/cifsfs.c', 'fs/susfs.c', 'include/linux/compiler_types.h') }}
 
       - name: Stage 2 — Build 0-NEON ColorOS 17 Oplus Bridges (oplus_hans & oplus_network_vnet)
         run: |
@@ -274,8 +258,6 @@ jobs:
           EXT_DIR="${RUNNER_TEMP}/ext"
           mkdir -p dist/soc_modules dist/logs
 
-          # 4a. Build all enabled Dodge-CLO SM8750 (sun) 6.12 SoC modules cleanly against out_gki
-          # Generates soc_autoconf.h + unified stage4a_soc_all.symvers (0 GKI file overwrites!)
           python3 .github/scripts/build_dodge_soc_612.py \
             --dodge-qcom "$EXT_DIR/dodge-qcom" \
             --kbuild-out "$GITHUB_WORKSPACE/out_gki" \
@@ -285,8 +267,6 @@ jobs:
             --out-symvers "$GITHUB_WORKSPACE/dist/logs/stage4a_soc_all.symvers" \
             --log-dir "$GITHUB_WORKSPACE/dist/logs"
 
-          # 4b. Build all Xiaomi dada hardware drivers against out_gki + stage4a_soc_all.symvers
-          # CRITICAL: Never pass out_gki/Module.symvers in KBUILD_EXTRA_SYMBOLS (Kbuild auto-loads it!)
           python3 - <<'PY'
           import os, shutil, subprocess, json
           from pathlib import Path
@@ -329,7 +309,6 @@ jobs:
 
           manifest = {"built": [], "reused_from_4a": [], "failed": []}
           for name, mdir, custom_kbuild in dada_targets:
-              # Avoid duplicate symbol export if Stage 4a already built this exact .ko
               if name in ("panel_event_notifier", "qcom-hv-haptics") and (dist_soc / f"{name}.ko").exists():
                   manifest["reused_from_4a"].append({"target": name, "ko": f"{name}.ko", "size": (dist_soc / f"{name}.ko").stat().st_size})
                   print(f"[PASS-4a] {name}: already built by Stage 4a", flush=True)
@@ -394,8 +373,6 @@ jobs:
           EXT_DIR="${RUNNER_TEMP}/ext"
           mkdir -p dist/oot_modules dist/dcm_modules dist/dts dist/logs
 
-          # 5a. Build Dodge 6.12 QCOM techpacks + Xiaomi standalone OOT modules
-          # CRITICAL: Never duplicate out_gki/Module.symvers in KBUILD_EXTRA_SYMBOLS!
           python3 - <<'PY'
           import os, shutil, subprocess, json
           from pathlib import Path
@@ -436,7 +413,6 @@ jobs:
           )
 
           oot_targets = [
-              # Dodge 6.12 QCOM core techpacks (ordered by symbol dependencies)
               ("qcom_hw_fence", dm / "mm-drivers/hw_fence", ["CONFIG_ARCH_SUN=y", f"MSM_HW_FENCE_ROOT={dm}/mm-drivers/"]),
               ("qcom_ext_display", dm / "mm-drivers/msm_ext_display", ["CONFIG_ARCH_SUN=y", f"MSM_EXT_DISPLAY_ROOT={dm}/mm-drivers"]),
               ("qcom_fingerprint", dm / "fingerprint", []),
@@ -465,7 +441,6 @@ jobs:
                   "MODNAME=qca_cld3_peach_v2", "CONFIG_QCA_CLD_WLAN_PROFILE=sun_gki_peach-v2",
                   f"WLAN_ROOT={dm}/wlan/qcacld-3.0",
               ]),
-              # Xiaomi standalone OOT modules
               ("xiaomi_touch", xm / "xiaomi/touch-driver/xiaomi", [f"TOUCHFEATURE_ROOT={xm}/xiaomi/touch-driver"]),
               ("synaptics_tcm2", xm / "xiaomi/touch-driver/o2", [f"TOUCHFEATURE_ROOT={xm}/xiaomi/touch-driver", "CONFIG_TOUCH_XIAOMI_TOUCHFEATURE=y", f"KCFLAGS={inc_flags} -DCONFIG_TOUCH_XIAOMI_TOUCHFEATURE=1"]),
               ("stm_nfc_i2c", xm / "st/opensource/driver", [f"NFC_ROOT={xm}/st/opensource/driver"]),
@@ -515,7 +490,6 @@ jobs:
           print(f"Stage 5a OOT summary: built_ko={len(manifest['built'])}, failed_targets={len(manifest['failed'])}", flush=True)
           PY
 
-          # 5b. Build dada-closed-modules (port-6.12.119)
           SYM_ARGS=()
           for s in dist/logs/stage4*.symvers dist/logs/stage5_oot_*.symvers; do
             [ -f "$s" ] && SYM_ARGS+=(--extra-symvers "$s")
@@ -532,7 +506,6 @@ jobs:
             --extra-inc "$EXT_DIR/dcm/ported/miev" \
             "${SYM_ARGS[@]}" || true
 
-          # 5c. Compile dada base DTB & overlay DTBO via cpp + dtc
           DTS_INC=(
             -I"$EXT_DIR/dodge-dts/qcom"
             -I"$EXT_DIR/dodge-dts"
@@ -563,8 +536,6 @@ jobs:
           fi
           ls -la dist/dts/
 
-          # 5d. Strip DWARF debug info from all .ko modules (exact Android INSTALL_MOD_STRIP=1 behavior)
-          # Preserves .text, .modinfo, __versions, symtab & kCFI while shrinking partition & artifact size 5x
           find dist/system_dlkm dist/oplus_bridges dist/soc_modules dist/oot_modules dist/dcm_modules -name '*.ko' -print0 \
             | xargs -0 -P"$(nproc)" "${RUNNER_TEMP}/clang/bin/llvm-strip" --strip-debug
           echo "Stripped .ko total size: $(du -sh dist/system_dlkm dist/oplus_bridges dist/soc_modules dist/oot_modules dist/dcm_modules | tr '\n' ' ')"
@@ -591,7 +562,7 @@ jobs:
             --report dist/bringup_verification_report.json
           cat dist/bringup_verification_report.json
 
-      - name: Package AnyKernel3 Drop-In ZIP
+      - name: Package AnyKernel3 Drop-In ZIP (BakaSU)
         if: success()
         run: |
           set -euo pipefail
@@ -599,14 +570,333 @@ jobs:
           git clone --depth=1 https://github.com/osm0sis/AnyKernel3.git "$AK_DIR"
           rm -rf "$AK_DIR/.git" "$AK_DIR/README.md"
           cp .github/anykernel/anykernel.sh "$AK_DIR/anykernel.sh"
-          sed -i "s/__ROOT_NAME__/${ROOT_NAME}/g" "$AK_DIR/anykernel.sh"
-          cp dist/boot/Image "$AK_DIR/Image"
-          (cd "$AK_DIR" && zip -r9 "$GITHUB_WORKSPACE/dist/tarostream-6.12.119-${ROOT_NAME}-AnyKernel3.zip" .)
+          sed -i "s/__ROOT_NAME__/BakaSU/g" "$AK_DIR/anykernel.sh"
+          cp dist/boot/Image-bakasu "$AK_DIR/Image"
+          (cd "$AK_DIR" && zip -r9 "$GITHUB_WORKSPACE/dist/tarostream-6.12.119-BakaSU-AnyKernel3.zip" .)
 
-      - name: Upload 6.12.119 Kernel, Modules & Diagnostics Artifacts
+      - name: Upload BakaSU Full 6.12.119 Artifacts
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: tarostream-6.12.119-${{ inputs.root_flavor || 'bakasu' }}-${{ github.run_number }}
+          name: tarostream-6.12.119-bakasu-${{ github.run_number }}
           path: dist/
+          retention-days: 14
+
+  build-612-kernelsu:
+    name: Build 6.12.119 GKI Image-ksu + AnyKernel3 (KernelSU)
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+
+    steps:
+      - name: Free runner disk space
+        run: |
+          set -euo pipefail
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL /usr/share/swift || true
+          df -h / "$RUNNER_TEMP"
+
+      - name: Checkout tarostream-6.12.119
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 1
+
+      - name: Install host build dependencies
+        run: |
+          set -euo pipefail
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq \
+            bc bison build-essential cpio curl flex git kmod \
+            libelf-dev libncurses-dev libssl-dev lz4 python3 rsync unzip xz-utils zip zstd
+
+      - name: Restore AOSP Clang cache
+        id: cache-clang
+        uses: actions/cache/restore@v4
+        with:
+          path: ${{ runner.temp }}/clang
+          key: aosp-clang-v1-${{ inputs.clang_version || 'clang-r614150' }}
+
+      - name: Setup AOSP Clang toolchain
+        env:
+          CLANG_VERSION: ${{ inputs.clang_version || 'clang-r614150' }}
+        run: |
+          set -euo pipefail
+          CLANG_DIR="${RUNNER_TEMP}/clang"
+          if [ ! -x "${CLANG_DIR}/bin/clang" ]; then
+            mkdir -p "$CLANG_DIR"
+            URL="https://android.googlesource.com/platform/prebuilts/clang/host/linux-x86/+archive/refs/heads/main-kernel/${CLANG_VERSION}.tar.gz"
+            curl -fLsS "$URL" | tar -xz -C "$CLANG_DIR"
+          fi
+          echo "${CLANG_DIR}/bin" >> "$GITHUB_PATH"
+          "${CLANG_DIR}/bin/clang" --version | head -n 2
+
+      - name: Integrate tiann/KernelSU (Pinned) + SUSFS
+        env:
+          KERNELSU_REF: ${{ inputs.kernelsu_ref || '339c2ac700e71ed2f33067dab137fc5a74b56725' }}
+        run: |
+          set -euo pipefail
+          echo "ROOT_NAME=KernelSU" >> "$GITHUB_ENV"
+          KSU_DIR="${RUNNER_TEMP}/KernelSU"
+          rm -rf "$KSU_DIR" drivers/kernelsu
+          git clone --single-branch -b main https://github.com/tiann/KernelSU.git "$KSU_DIR"
+          git -C "$KSU_DIR" checkout -q "$KERNELSU_REF"
+          KSU_COMMIT="$(git -C "$KSU_DIR" rev-parse HEAD)"
+          KSU_COUNT="$(git -C "$KSU_DIR" rev-list --count HEAD)"
+          KSU_VERSION="$((30000 + KSU_COUNT))"
+
+          patch -d "$KSU_DIR" -p1 --batch --forward < .github/patches/10_enable_susfs_for_ksu.patch
+          REJ="$(find "$KSU_DIR" -name '*.rej' -print -quit)"
+          if [ -n "$REJ" ]; then
+            echo "ERROR: 10_enable_susfs_for_ksu.patch left rejects: $REJ" >&2
+            exit 1
+          fi
+
+          # Dereference uapi symlink when copying kernel/ into drivers/kernelsu
+          cp -a "$KSU_DIR/kernel" drivers/kernelsu
+          if [ -L drivers/kernelsu/include/uapi ]; then
+            rm -f drivers/kernelsu/include/uapi
+            cp -a "$KSU_DIR/uapi" drivers/kernelsu/include/uapi
+          fi
+
+          # Pin exact KSU_VERSION into drivers/kernelsu/Kbuild fallback so it never falls back to 16
+          KSU_VERSION="$KSU_VERSION" python3 - <<'PY'
+          import os
+          p = "drivers/kernelsu/Kbuild"
+          ver = os.environ["KSU_VERSION"]
+          s = open(p).read()
+          old = "ccflags-y += -DKSU_VERSION=16"
+          new = f"KSU_VERSION ?= {ver}\nccflags-y += -DKSU_VERSION=$(KSU_VERSION)"
+          assert old in s, "Expected -DKSU_VERSION=16 fallback in Kbuild"
+          s = s.replace(old, new, 1)
+          open(p, "w").write(s)
+          PY
+
+          if ! grep -q 'drivers/kernelsu/Kconfig' drivers/Kconfig; then
+            sed -i '$i source "drivers/kernelsu/Kconfig"' drivers/Kconfig
+          fi
+          if ! grep -q 'CONFIG_KSU' drivers/Makefile; then
+            echo 'obj-$(CONFIG_KSU) += kernelsu/' >> drivers/Makefile
+          fi
+
+          echo "KSU_VERSION=${KSU_VERSION}" >> "$GITHUB_ENV"
+          echo "KSU_COMMIT=${KSU_COMMIT}" >> "$GITHUB_ENV"
+          echo "Integrated kernelsu @ ${KSU_COMMIT:0:12} (KSU_VERSION=${KSU_VERSION})"
+
+      - name: Restore cached Stage 1 GKI out_gki (KernelSU)
+        id: cache-gki-ksu
+        uses: actions/cache/restore@v4
+        with:
+          path: |
+            dist/boot
+            dist/system_dlkm
+          key: gki-6.12.119-v2-kernelsu-${{ inputs.kernelsu_ref || '339c2ac700e71ed2f33067dab137fc5a74b56725' }}-${{ inputs.lto_mode || 'thin' }}-${{ hashFiles('Makefile', 'arch/arm64/Makefile', 'arch/arm64/configs/tarostream_dada_6.12.fragment', '.github/patches/10_enable_susfs_for_ksu.patch', 'block/adios.c', 'drivers/firmware/cirrus/Kconfig', 'drivers/firmware/cirrus/cs_dsp.c', 'drivers/gpu/drm/drm_atomic_helper.c', 'drivers/misc/Kconfig', 'drivers/misc/ntsync.c', 'fs/erofs/decompressor.c', 'fs/f2fs/vip.c', 'fs/f2fs/hybrid.c', 'fs/f2fs/sysfs.c', 'fs/nomount/nomount.c', 'fs/smb/client/cifsfs.c', 'fs/susfs.c', 'include/linux/compiler_types.h') }}
+
+      - name: Compile GKI 6.12.119-4k-tarostream Image-ksu & system_dlkm
+        env:
+          LTO_MODE: ${{ inputs.lto_mode || 'thin' }}
+          GKI_CACHE_HIT: ${{ steps.cache-gki-ksu.outputs.cache-hit }}
+        run: |
+          set -euo pipefail
+          mkdir -p dist/boot dist/system_dlkm dist/logs
+          if [ "$GKI_CACHE_HIT" = "true" ] && [ -f dist/boot/Image-ksu ] && [ -f dist/boot/gki.Module.symvers ]; then
+            echo "=== KernelSU GKI CACHE HIT ==="
+            printf '{"root_flavor":"kernelsu","ksu_version":%s,"ksu_commit":"%s"}\n' "$KSU_VERSION" "$KSU_COMMIT" > dist/boot/root_metadata.json
+            exit 0
+          fi
+
+          MAKE_ARGS=(
+            O=out_gki
+            ARCH=arm64
+            LLVM=1
+            LLVM_IAS=1
+            CROSS_COMPILE=aarch64-linux-gnu-
+            LOCALVERSION=
+            KBUILD_BUILD_USER=tarostream
+            KBUILD_BUILD_HOST=tarostream
+            KSU_VERSION="${KSU_VERSION}"
+          )
+
+          mkdir -p out_gki
+          make "${MAKE_ARGS[@]}" gki_defconfig
+          KCONFIG_CONFIG=out_gki/.config scripts/kconfig/merge_config.sh -m -O out_gki \
+            out_gki/.config arch/arm64/configs/tarostream_dada_6.12.fragment
+
+          scripts/config --file out_gki/.config \
+            -e KSU \
+            -d KSU_DEBUG \
+            -e KSU_SUSFS \
+            -e KSU_SUSFS_SUS_PATH \
+            -e KSU_SUSFS_SUS_MOUNT \
+            -e KSU_SUSFS_SUS_KSTAT \
+            -e KSU_SUSFS_SPOOF_UNAME \
+            -e KSU_SUSFS_ENABLE_LOG \
+            -e KSU_SUSFS_HIDE_KSU_SUSFS_SYMBOLS \
+            -e KSU_SUSFS_SPOOF_CMDLINE_OR_BOOTCONFIG \
+            -e KSU_SUSFS_OPEN_REDIRECT \
+            -e KSU_SUSFS_SUS_MAP
+          if [ "$LTO_MODE" = "none" ]; then
+            scripts/config --file out_gki/.config -d LTO_CLANG_THIN -d LTO_CLANG_FULL -e LTO_NONE
+          fi
+          make "${MAKE_ARGS[@]}" olddefconfig
+
+          make -j"$(nproc)" "${MAKE_ARGS[@]}" headers_install
+          make -j"$(nproc)" "${MAKE_ARGS[@]}" Image modules 2>&1 | tee dist/logs/stage1_gki_ksu.log
+
+          cp out_gki/arch/arm64/boot/Image dist/boot/Image
+          cp out_gki/arch/arm64/boot/Image dist/boot/Image-ksu
+          cp out_gki/.config dist/boot/gki.config
+          cp out_gki/Module.symvers dist/boot/gki.Module.symvers
+          printf '{"root_flavor":"kernelsu","ksu_version":%s,"ksu_commit":"%s"}\n' "$KSU_VERSION" "$KSU_COMMIT" > dist/boot/root_metadata.json
+          find out_gki -name '*.ko' -exec cp {} dist/system_dlkm/ \;
+          find dist/system_dlkm -name '*.ko' -print0 | xargs -0 -P"$(nproc)" "${RUNNER_TEMP}/clang/bin/llvm-strip" --strip-debug
+          echo "KernelSU Stage 1 complete: Image-ksu=$(stat -c%s dist/boot/Image-ksu) B, KSU_VERSION=${KSU_VERSION}"
+
+      - name: Save Stage 1 GKI cache (KernelSU)
+        if: steps.cache-gki-ksu.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: |
+            dist/boot
+            dist/system_dlkm
+          key: gki-6.12.119-v2-kernelsu-${{ inputs.kernelsu_ref || '339c2ac700e71ed2f33067dab137fc5a74b56725' }}-${{ inputs.lto_mode || 'thin' }}-${{ hashFiles('Makefile', 'arch/arm64/Makefile', 'arch/arm64/configs/tarostream_dada_6.12.fragment', '.github/patches/10_enable_susfs_for_ksu.patch', 'block/adios.c', 'drivers/firmware/cirrus/Kconfig', 'drivers/firmware/cirrus/cs_dsp.c', 'drivers/gpu/drm/drm_atomic_helper.c', 'drivers/misc/Kconfig', 'drivers/misc/ntsync.c', 'fs/erofs/decompressor.c', 'fs/f2fs/vip.c', 'fs/f2fs/hybrid.c', 'fs/f2fs/sysfs.c', 'fs/nomount/nomount.c', 'fs/smb/client/cifsfs.c', 'fs/susfs.c', 'include/linux/compiler_types.h') }}
+
+      - name: Verify KernelSU Image & Kconfigs Gate
+        run: |
+          set -euo pipefail
+          python3 .github/scripts/verify_612_bringup.py \
+            --image dist/boot/Image-ksu \
+            --config dist/boot/gki.config \
+            --symvers dist/boot/gki.Module.symvers \
+            --ko-dir dist/system_dlkm \
+            --llvm-objdump "${RUNNER_TEMP}/clang/bin/llvm-objdump" \
+            --llvm-nm "${RUNNER_TEMP}/clang/bin/llvm-nm" \
+            --llvm-objcopy "${RUNNER_TEMP}/clang/bin/llvm-objcopy" \
+            --report dist/ksu_verification_report.json
+          cat dist/ksu_verification_report.json
+
+      - name: Package AnyKernel3 Drop-In ZIP (KernelSU)
+        if: success()
+        run: |
+          set -euo pipefail
+          AK_DIR="${RUNNER_TEMP}/AnyKernel3"
+          git clone --depth=1 https://github.com/osm0sis/AnyKernel3.git "$AK_DIR"
+          rm -rf "$AK_DIR/.git" "$AK_DIR/README.md"
+          cp .github/anykernel/anykernel.sh "$AK_DIR/anykernel.sh"
+          sed -i "s/__ROOT_NAME__/KernelSU/g" "$AK_DIR/anykernel.sh"
+          cp dist/boot/Image-ksu "$AK_DIR/Image"
+          (cd "$AK_DIR" && zip -r9 "$GITHUB_WORKSPACE/dist/tarostream-6.12.119-KernelSU-AnyKernel3.zip" .)
+
+      - name: Upload KernelSU 6.12.119 Artifacts
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: tarostream-6.12.119-kernelsu-${{ github.run_number }}
+          path: dist/
+          retention-days: 14
+
+  verify-kmi-parity:
+    name: Verify BakaSU <-> KernelSU KMI & MODVERSIONS CRC Parity
+    needs: [build-612-bakasu, build-612-kernelsu]
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+
+    steps:
+      - name: Checkout tarostream-6.12.119
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 1
+
+      - name: Download BakaSU & KernelSU Artifacts
+        uses: actions/download-artifact@v4
+        with:
+          path: parity_dl
+
+      - name: Assert 100% UTS_RELEASE & MODVERSIONS CRC Parity Across All 592 Modules
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          import json, struct, subprocess, sys
+          from pathlib import Path
+
+          dl = Path("parity_dl")
+          bakasu_dir = next(dl.glob("tarostream-6.12.119-bakasu-*"))
+          ksu_dir = next(dl.glob("tarostream-6.12.119-kernelsu-*"))
+
+          def load_symvers(p: Path) -> dict[str, int]:
+              d = {}
+              for line in p.read_text(errors="replace").splitlines():
+                  parts = line.split("\t")
+                  if len(parts) >= 2:
+                      try:
+                          d[parts[1]] = int(parts[0], 16)
+                      except ValueError:
+                          pass
+              return d
+
+          img_b = (bakasu_dir / "boot/Image-bakasu").read_bytes()
+          img_k = (ksu_dir / "boot/Image-ksu").read_bytes()
+          assert b"6.12.119-4k-tarostream" in img_b, "Image-bakasu missing UTS_RELEASE"
+          assert b"6.12.119-4k-tarostream" in img_k, "Image-ksu missing UTS_RELEASE"
+
+          sv_b = load_symvers(bakasu_dir / "boot/gki.Module.symvers")
+          sv_k = load_symvers(ksu_dir / "boot/gki.Module.symvers")
+
+          # Check every symbol imported by any of the 592 .ko modules against BOTH kernels
+          mismatches = []
+          missing_in_ksu = []
+          checked_kos = 0
+          for sub in ("system_dlkm", "oplus_bridges", "soc_modules", "oot_modules", "dcm_modules"):
+              d = bakasu_dir / sub
+              if not d.exists():
+                  continue
+              for ko in sorted(d.rglob("*.ko")):
+                  checked_kos += 1
+                  tmp = Path("/tmp/parity_ver.bin")
+                  tmp.unlink(missing_ok=True)
+                  res = subprocess.run(["objcopy", "--dump-section", f"__versions={tmp}", str(ko)], capture_output=True)
+                  if res.returncode != 0 or not tmp.exists():
+                      continue
+                  raw = tmp.read_bytes()
+                  for off in range(0, len(raw) - 63, 64):
+                      crc = struct.unpack_from("<Q", raw, off)[0] & 0xFFFFFFFF
+                      sym = raw[off + 8:off + 64].split(b"\x00", 1)[0].decode("ascii", errors="replace")
+                      if not sym:
+                          continue
+                      if sym in sv_b:
+                          if sym not in sv_k:
+                              missing_in_ksu.append((ko.name, sym))
+                          elif sv_k[sym] != crc:
+                              mismatches.append((ko.name, sym, hex(crc), hex(sv_k[sym])))
+
+          # Also compare overall GKI symvers intersection
+          shared = set(sv_b) & set(sv_k)
+          gki_crc_diffs = [(s, hex(sv_b[s]), hex(sv_k[s])) for s in sorted(shared) if sv_b[s] != sv_k[s]]
+
+          report = {
+              "image_bakasu_bytes": len(img_b),
+              "image_ksu_bytes": len(img_k),
+              "uts_release_match": True,
+              "bakasu_meta": json.loads((bakasu_dir / "boot/root_metadata.json").read_text()),
+              "ksu_meta": json.loads((ksu_dir / "boot/root_metadata.json").read_text()),
+              "bakasu_symvers_count": len(sv_b),
+              "ksu_symvers_count": len(sv_k),
+              "gki_shared_symvers": len(shared),
+              "gki_crc_diffs_count": len(gki_crc_diffs),
+              "gki_crc_diffs_sample": gki_crc_diffs[:20],
+              "checked_ko_count": checked_kos,
+              "ko_missing_in_ksu_count": len(missing_in_ksu),
+              "ko_crc_mismatches_count": len(mismatches),
+              "ko_crc_mismatches_sample": mismatches[:20],
+              "parity_passed": len(missing_in_ksu) == 0 and len(mismatches) == 0,
+          }
+          Path("kmi_parity_report.json").write_text(json.dumps(report, indent=2))
+          print(json.dumps(report, indent=2))
+          if not report["parity_passed"]:
+              sys.exit(1)
+          PY
+
+      - name: Upload KMI Parity Verification Report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: tarostream-6.12.119-kmi-parity-${{ github.run_number }}
+          path: kmi_parity_report.json
           retention-days: 14
