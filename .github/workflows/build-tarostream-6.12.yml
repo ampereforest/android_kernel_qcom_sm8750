@@ -741,8 +741,8 @@ jobs:
           make "${MAKE_ARGS[@]}" olddefconfig
 
           make -j"$(nproc)" "${MAKE_ARGS[@]}" headers_install
-          # Fail-fast verify drivers/kernelsu/ compiles cleanly on 6.12 before full vmlinux build
-          make -j"$(nproc)" "${MAKE_ARGS[@]}" prepare security/selinux/flask.h security/selinux/av_permissions.h
+          # Fail-fast verify drivers/kernelsu/ compiles cleanly on 6.12 (build security/selinux/ dir first for flask.h)
+          make -j"$(nproc)" "${MAKE_ARGS[@]}" security/selinux/
           make -j"$(nproc)" "${MAKE_ARGS[@]}" drivers/kernelsu/ 2>&1 | tee dist/logs/stage1_ksu_fastcheck.log
           make -j"$(nproc)" "${MAKE_ARGS[@]}" Image modules 2>&1 | tee dist/logs/stage1_gki_ksu.log
 
