@@ -419,6 +419,9 @@ jobs:
               f"-I{dq}/arch/arm64/include "
               f"-I{dm}/mm-drivers/hw_fence/include "
               f"-I{dm}/mm-drivers/msm_ext_display/include "
+              f"-I{dm}/datarmnet-ext/mem "
+              f"-I{dm}/dataipa/drivers/platform/msm/include "
+              f"-I{dm}/dataipa/drivers/platform/msm/include/uapi "
               f"-I{dm}/../../oplus/kernel/oplus_kernel_headers/include "
               f"-I{dm}/../../oplus/kernel/boot/include "
               f"-include {soc_auto}"
@@ -447,7 +450,8 @@ jobs:
               ("qcom_eva", dm / "eva-kernel", ["CONFIG_ARCH_SUN=y", f"EVA_ROOT={dm}/eva-kernel"]),
               ("qcom_display", dm / "display-drivers", ["CONFIG_ARCH_SUN=y", "CONFIG_DRM_MSM=m", f"DISPLAY_ROOT={dm}/display-drivers"]),
               ("qcom_camera", dm / "camera-kernel", ["CONFIG_ARCH_SUN=y", f"CAMERA_KERNEL_ROOT={dm}/camera-kernel", f"KERNEL_ROOT={ksrc}"]),
-              ("qcom_audio", dm / "audio-kernel", ["CONFIG_ARCH_SUN=y", "CONFIG_SND_SOC_CS35L43=m", "MODNAME=audio_dlkm", f"KERNEL_SRC={ksrc}", f"AUDIO_ROOT={dm}/audio-kernel"]),
+              ("qcom_audio", dm / "audio-kernel", ["CONFIG_ARCH_SUN=y", "MODNAME=audio_dlkm", f"KERNEL_SRC={ksrc}", f"AUDIO_ROOT={dm}/audio-kernel"]),
+              ("xiaomi_cs35l43", dm / "audio-kernel/asoc/codecs/cs35l43", ["CONFIG_ARCH_SUN=y", "CONFIG_SND_SOC_CS35L43=m", f"AUDIO_ROOT={dm}/audio-kernel", f"INCS=-include {dm}/audio-kernel/config/sunautoconf.h -I{dm}/audio-kernel/include"]),
               ("qcom_bt", dm / "bt-kernel", ["CONFIG_ARCH_SUN=y", f"BT_ROOT={dm}/bt-kernel"]),
               ("qcom_dataipa", dm / "dataipa", ["CONFIG_ARCH_SUN=y"]),
               ("qcom_datarmnet", dm / "datarmnet/core", ["CONFIG_ARCH_SUN=y", f"RMNET_CORE_PATH={dm}/datarmnet/core"]),
@@ -463,7 +467,7 @@ jobs:
               ]),
               # Xiaomi standalone OOT modules
               ("xiaomi_touch", xm / "xiaomi/touch-driver/xiaomi", [f"TOUCHFEATURE_ROOT={xm}/xiaomi/touch-driver"]),
-              ("synaptics_tcm2", xm / "xiaomi/touch-driver/o2", [f"TOUCHFEATURE_ROOT={xm}/xiaomi/touch-driver"]),
+              ("synaptics_tcm2", xm / "xiaomi/touch-driver/o2", [f"TOUCHFEATURE_ROOT={xm}/xiaomi/touch-driver", "CONFIG_TOUCH_XIAOMI_TOUCHFEATURE=y", f"KCFLAGS={inc_flags} -DCONFIG_TOUCH_XIAOMI_TOUCHFEATURE=1"]),
               ("stm_nfc_i2c", xm / "st/opensource/driver", [f"NFC_ROOT={xm}/st/opensource/driver"]),
               ("stm_st54se_gpio", xm / "st/opensource/eSE-driver", ["MODNAME=st54spi_gpio"]),
               ("nxp_nci", xm / "nxp/opensource/driver", [f"NFC_ROOT={xm}/nxp/opensource/driver"]),
@@ -483,11 +487,12 @@ jobs:
                   *extra_args,
                   "modules",
               ]
+              t_limit = 900 if name == "qcom_wlan" else 360
               try:
-                  res = subprocess.run(cmd, stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=360)
+                  res = subprocess.run(cmd, stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=t_limit)
               except subprocess.TimeoutExpired:
-                  manifest["failed"].append({"target": name, "rc": -1, "tail": "TIMEOUT 360s"})
-                  print(f"[TIMEOUT] OOT {name}", flush=True)
+                  manifest["failed"].append({"target": name, "rc": -1, "tail": f"TIMEOUT {t_limit}s"})
+                  print(f"[TIMEOUT] OOT {name} ({t_limit}s)", flush=True)
                   continue
               (logs / f"stage5_oot_{name}.log").write_text(res.stdout + "\n" + res.stderr)
               kos = sorted(mdir.rglob("*.ko"))
@@ -502,9 +507,10 @@ jobs:
                       symvers.append(saved)
                   print(f"[PASS] OOT {name}: {len(kos)} .ko ({[k.name for k in kos[:5]]})", flush=True)
               else:
+                  errs = [l for l in (res.stderr + "\n" + res.stdout).splitlines() if "error:" in l][:5]
                   tail = "\n".join((res.stderr or res.stdout).splitlines()[-12:])
                   manifest["failed"].append({"target": name, "rc": res.returncode, "tail": tail})
-                  print(f"[FAIL] OOT {name} rc={res.returncode}", flush=True)
+                  print(f"[FAIL] OOT {name} rc={res.returncode} | {errs[:2]}", flush=True)
           (dist_oot / "oot_build_manifest.json").write_text(json.dumps(manifest, indent=2))
           print(f"Stage 5a OOT summary: built_ko={len(manifest['built'])}, failed_targets={len(manifest['failed'])}", flush=True)
           PY
@@ -545,11 +551,23 @@ jobs:
             fi
           done
           if [ -f "$EXT_DIR/dodge-dts/qcom/dada-sm8750-overlay.dts" ]; then
-            if cpp -nostdinc "${DTS_INC[@]}" -undef -x assembler-with-cpp "$EXT_DIR/dodge-dts/qcom/dada-sm8750-overlay.dts" > "${RUNNER_TEMP}/dada-overlay.pre" 2> dist/logs/cpp_dada_overlay.log; then
+            DADA_DTS_INC=(
+              -I"$EXT_DIR/xiaomi-dts/bindings"
+              -I"$EXT_DIR/xiaomi-dts/qcom"
+              -I"$EXT_DIR/xiaomi-dts"
+              "${DTS_INC[@]}"
+            )
+            if cpp -nostdinc "${DADA_DTS_INC[@]}" -undef -x assembler-with-cpp "$EXT_DIR/dodge-dts/qcom/dada-sm8750-overlay.dts" > "${RUNNER_TEMP}/dada-overlay.pre" 2> dist/logs/cpp_dada_overlay.log; then
               dtc -@ -I dts -O dtb -Wno-unit_address_vs_reg -Wno-simple_bus_reg -Wno-avoid_unnecessary_addr_size -Wno-alias_paths -Wno-graph_child_address -Wno-interrupts_property -o dist/dts/dada-sm8750-overlay.dtbo "${RUNNER_TEMP}/dada-overlay.pre" 2> dist/logs/dtc_dada_overlay.log || true
             fi
           fi
           ls -la dist/dts/
+
+          # 5d. Strip DWARF debug info from all .ko modules (exact Android INSTALL_MOD_STRIP=1 behavior)
+          # Preserves .text, .modinfo, __versions, symtab & kCFI while shrinking partition & artifact size 5x
+          find dist/system_dlkm dist/oplus_bridges dist/soc_modules dist/oot_modules dist/dcm_modules -name '*.ko' -print0 \
+            | xargs -0 -P"$(nproc)" "${RUNNER_TEMP}/clang/bin/llvm-strip" --strip-debug
+          echo "Stripped .ko total size: $(du -sh dist/system_dlkm dist/oplus_bridges dist/soc_modules dist/oot_modules dist/dcm_modules | tr '\n' ' ')"
 
       - name: Stage 6 — Automated Boot-Safety, 0-NEON, Vermagic & Symbol Gate
         run: |

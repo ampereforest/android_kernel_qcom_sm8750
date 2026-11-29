@@ -503,12 +503,10 @@ def overlay_xiaomi_oot(xiaomi_mods: Path, dodge_mods: Path):
     audio_kb = dodge_mods / "qcom/opensource/audio-kernel/Kbuild"
     if audio_kb.exists():
         ak = audio_kb.read_text(errors="replace")
-        # Drop OnePlus-only oplus/ PA subdir on Xiaomi dada and add cs35l43/
+        # Drop OnePlus-only oplus/ PA subdir on Xiaomi dada (cs35l43 built as standalone target so core 37 audio .kos never fail)
         ak = ak.replace("obj-y += oplus/", "# obj-y += oplus/ (disabled on Xiaomi dada)")
-        if "asoc/codecs/cs35l43/" not in ak and cs_dst.exists():
-            ak += "\nobj-y += asoc/codecs/cs35l43/\n"
         audio_kb.write_text(ak)
-        print("[overlay] Updated audio-kernel/Kbuild for Xiaomi dada (cs35l43, no OnePlus oplus/ PA loop)")
+        print("[overlay] Updated audio-kernel/Kbuild for Xiaomi dada (no OnePlus oplus/ PA loop; cs35l43 built standalone)")
 
     # 3. Fix $(srctree)/$(src) path doubling in dataipa & datarmnet Kbuilds
     for rel_kb in ("qcom/opensource/dataipa/drivers/platform/msm/Kbuild",

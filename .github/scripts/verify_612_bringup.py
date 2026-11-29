@@ -153,8 +153,14 @@ def scan_ko_neon(ko: Path, llvm_objdump: str, undefs: set) -> tuple[int, bool, l
         rhs = rhs.split("//", 1)[0].split("<", 1)[0].split(";", 1)[0].strip()
         if not rhs or rhs.startswith("."):
             continue
+        # Skip assembler data directives (e.g. kCFI hash lines: "75 d6 3c 3f  \t.word\t0x3f3cd675")
+        if any(d in rhs for d in ("\t.word", "\t.short", "\t.byte", "\t.xword", " .word", " .short", " .byte")):
+            continue
         toks = rhs.split(None, 1)
         mnem = toks[0].lower()
+        # Skip raw hex byte prefixes if llvm-objdump emits raw data bytes
+        if len(mnem) == 2 and all(c in "0123456789abcdef" for c in mnem):
+            continue
         if mnem in NON_NEON_MNEMONICS or mnem.startswith("b."):
             continue
         if len(toks) > 1 and NEON_REG_RE.search(toks[1]):
