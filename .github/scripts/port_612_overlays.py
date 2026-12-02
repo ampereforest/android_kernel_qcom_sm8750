@@ -409,8 +409,8 @@ static CLASS_ATTR_RO(mi_f0_check);
 
 
 def fix_612_apis_in_tree(root: Path):
-    """Apply safe 6.6 -> 6.12 API conversions (strlcpy, no_llseek, class_create, .remove->void)."""
-    counts = {"strlcpy": 0, "no_llseek": 0, "class_create": 0, "remove_void": 0}
+    """Apply safe 6.6 -> 6.12 API conversions (strlcpy, no_llseek, class_create, __assign_str, .remove->void)."""
+    counts = {"strlcpy": 0, "no_llseek": 0, "class_create": 0, "assign_str": 0, "remove_void": 0}
     for p in sorted(root.rglob("*")):
         if not p.is_file() or p.suffix not in (".c", ".h"):
             continue
@@ -419,6 +419,7 @@ def fix_612_apis_in_tree(root: Path):
         txt, n = re.subn(r'\bstrlcpy\b', 'strscpy', txt); counts["strlcpy"] += n
         txt, n = re.subn(r'\bno_llseek\b', 'noop_llseek', txt); counts["no_llseek"] += n
         txt, n = re.subn(r'class_create\s*\(\s*THIS_MODULE\s*,\s*', 'class_create(', txt); counts["class_create"] += n
+        txt, n = re.subn(r'__assign_str\s*\(\s*([^,]+?)\s*,\s*[^)]+?\)', r'__assign_str(\1)', txt); counts["assign_str"] += n
 
         targets = set()
         for m in re.finditer(r'struct\s+(platform_driver|i2c_driver|spi_driver)\s+\w+\s*=\s*\{(.*?)\n\};', txt, re.S):
@@ -525,7 +526,12 @@ def overlay_xiaomi_oot(xiaomi_mods: Path, dodge_mods: Path):
         for cp in sorted(xm_disp.rglob("*.c")):
             vt = cp.read_text(errors="replace")
             if re.search(r"\b(v[zm]alloc|vfree|vmalloc_user|vzalloc_node)\s*\(", vt) and "vmalloc.h" not in vt:
-                cp.write_text("#include <linux/vmalloc.h>\n" + vt)
+                m_inc = re.search(r"(?m)^#include\s+", vt)
+                if m_inc:
+                    vt = vt[:m_inc.start()] + "#include <linux/vmalloc.h>\n" + vt[m_inc.start():]
+                else:
+                    vt = "#include <linux/vmalloc.h>\n" + vt
+                cp.write_text(vt)
                 vm_count += 1
         print(f"[overlay] Added <linux/vmalloc.h> to {vm_count} display-drivers .c files")
         # Ensure <linux/io.h> in sde_cesta_hw.c and <linux/ktime.h> in sde_encoder.c
