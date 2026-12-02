@@ -776,6 +776,15 @@ def overlay_xiaomi_oot(xiaomi_mods: Path, dodge_mods: Path):
                 wp.write_text(t)
                 print(f"[overlay] Replaced get_boot_mode() check in {rel_wlan}")
 
+    # Restore standard QCOM wlan/qca_cld/peach_v2/WCNSS_qcom_cfg.ini path on Xiaomi dada (not OPLUS_BUG_STABILITY)
+    wlan_misc_h = dodge_mods / "qcom/opensource/wlan/qcacld-3.0/core/hdd/inc/wlan_hdd_misc.h"
+    if wlan_misc_h.exists():
+        wt = wlan_misc_h.read_text(errors="replace")
+        if "#ifndef OPLUS_BUG_STABILITY" in wt:
+            wt = wt.replace("#ifndef OPLUS_BUG_STABILITY", "#if 1 /* Xiaomi dada uses standard wlan/qca_cld/<prefix>/WCNSS_qcom_cfg.ini */")
+            wlan_misc_h.write_text(wt)
+            print("[overlay] Restored standard QCOM WLAN_INI_FILE path in qcacld-3.0/core/hdd/inc/wlan_hdd_misc.h")
+
     # 4. Fix 6.12 APIs in Xiaomi standalone OOT modules (touch-driver, st, nxp)
     for sub in ("xiaomi/touch-driver", "st/opensource", "nxp/opensource"):
         p = xiaomi_mods / sub
