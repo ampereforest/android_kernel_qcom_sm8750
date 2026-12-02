@@ -569,6 +569,15 @@ def overlay_xiaomi_oot(xiaomi_mods: Path, dodge_mods: Path):
                 "dwc3_msm_set_dp_mode(&usb_pdev->dev, altmode->connected, altmode->lanes, 0, 0, 0, 0, 0);",
             )
             xm_dp_alt.write_text(at)
+        # Stub Xiaomi PMIC pwrkey-bark callback hook absent from stock GKI pm8941-pwrkey
+        mi_panel = xm_disp / "msm/mi_disp/mi_dsi_panel.c"
+        if mi_panel.exists():
+            pt = mi_panel.read_text(errors="replace")
+            pt = pt.replace(
+                "extern void mi_display_pwrkey_callback_set(mi_display_pwrkey_callback);",
+                "static inline void mi_display_pwrkey_callback_set(mi_display_pwrkey_callback cb) { (void)cb; }",
+            )
+            mi_panel.write_text(pt)
         # Relax -Werror in msm/Kbuild so benign 6.12 compiler warnings don't abort msm_drm.ko
         xm_kb = xm_disp / "msm/Kbuild"
         if xm_kb.exists():
