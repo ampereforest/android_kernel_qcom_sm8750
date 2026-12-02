@@ -841,9 +841,15 @@ int nvmem_add_cells_from_dt(struct nvmem_device *nvmem, struct device_node *np)
 			if (info.bit_offset >= BITS_PER_BYTE * info.bytes ||
 			    info.nbits < 1 ||
 			    info.bit_offset + info.nbits > BITS_PER_BYTE * info.bytes) {
-				dev_err(dev, "nvmem: invalid bits on %pOF\n", child);
-				of_node_put(child);
-				return -EINVAL;
+				dev_warn(dev, "nvmem: clamping invalid bits (%u+%u > %u) on %pOF\n",
+					 info.bit_offset, info.nbits,
+					 (unsigned int)(BITS_PER_BYTE * info.bytes), child);
+				if (info.bit_offset < BITS_PER_BYTE * info.bytes && info.nbits >= 1) {
+					info.nbits = BITS_PER_BYTE * info.bytes - info.bit_offset;
+				} else {
+					info.bit_offset = 0;
+					info.nbits = 0;
+				}
 			}
 		}
 
