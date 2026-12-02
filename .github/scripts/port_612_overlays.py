@@ -520,14 +520,30 @@ def overlay_xiaomi_oot(xiaomi_mods: Path, dodge_mods: Path):
                 it,
             )
             xm_iou.write_text(it)
-        # Ensure <linux/vmalloc.h> in msm_gem.c and sde_dbg.c
-        for rel_vm in ("msm/msm_gem.c", "msm/sde_dbg.c"):
-            vp = xm_disp / rel_vm
-            if vp.exists():
-                vt = vp.read_text(errors="replace")
-                if "<linux/vmalloc.h>" not in vt:
-                    vt = vt.replace("#include <linux/spinlock.h>", "#include <linux/vmalloc.h>\n#include <linux/spinlock.h>", 1)
-                    vp.write_text(vt)
+        # Ensure <linux/vmalloc.h> in every display-drivers .c file using vmalloc/vzalloc/vfree
+        vm_count = 0
+        for cp in sorted(xm_disp.rglob("*.c")):
+            vt = cp.read_text(errors="replace")
+            if re.search(r"\b(v[zm]alloc|vfree|vmalloc_user|vzalloc_node)\s*\(", vt) and "vmalloc.h" not in vt:
+                cp.write_text("#include <linux/vmalloc.h>\n" + vt)
+                vm_count += 1
+        print(f"[overlay] Added <linux/vmalloc.h> to {vm_count} display-drivers .c files")
+        # Ensure <linux/io.h> in sde_cesta_hw.c and <linux/ktime.h> in sde_encoder.c
+        for rel_inc, hdr in (("msm/sde_cesta_hw.c", "<linux/io.h>"), ("msm/sde/sde_encoder.c", "<linux/ktime.h>")):
+            ip = xm_disp / rel_inc
+            if ip.exists():
+                it = ip.read_text(errors="replace")
+                if hdr not in it:
+                    ip.write_text(f"#include {hdr}\n" + it)
+        # Update dsi_display.h prototype to match void dsi_display_dev_remove() on Linux 6.12
+        dsi_disp_h = xm_disp / "msm/dsi/dsi_display.h"
+        if dsi_disp_h.exists():
+            dt = dsi_disp_h.read_text(errors="replace")
+            dt = dt.replace(
+                "int dsi_display_dev_remove(struct platform_device *pdev);",
+                "void dsi_display_dev_remove(struct platform_device *pdev);",
+            )
+            dsi_disp_h.write_text(dt)
         # Patch msm-lease/msm_lease_drv.c FOP_UNSIGNED_OFFSET
         xm_lease = xm_disp / "msm-lease/msm_lease_drv.c"
         if xm_lease.exists():
