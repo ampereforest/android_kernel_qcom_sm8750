@@ -586,6 +586,62 @@ def overlay_xiaomi_oot(xiaomi_mods: Path, dodge_mods: Path):
             xm_kb.write_text(kt)
         print("[overlay] Ported Xiaomi dada native display-drivers (with mi_disp) to Linux 6.12.120")
 
+    # 1b. Port Xiaomi 15 (dada) native camera-kernel (qcom,csiphy-v2.3.0-o3, FeatureAutoEQ, Leica sem1217s OIS) to Linux 6.12.120
+    xm_cam = xiaomi_mods / "qcom/opensource/camera-kernel"
+    if xm_cam.exists():
+        # Replace strlcpy / __assign_str / no_llseek / class_create and wrap all platform_driver & i3c_driver .remove -> void
+        cam_counts = {"strlcpy": 0, "assign_str": 0, "remove_wrap": 0, "vmalloc": 0}
+        for cp in sorted(xm_cam.rglob("*")):
+            if not cp.is_file() or cp.suffix not in (".c", ".h"):
+                continue
+            txt = cp.read_text(errors="replace")
+            orig = txt
+            txt, n = re.subn(r'\bstrlcpy\b', 'strscpy', txt); cam_counts["strlcpy"] += n
+            txt, n = re.subn(r'__assign_str\s*\(\s*([^,]+?)\s*,\s*[^)]+?\)', r'__assign_str(\1)', txt); cam_counts["assign_str"] += n
+            if cp.suffix == ".c":
+                if re.search(r"\b(v[zm]alloc|vfree|vmap|vunmap|vmalloc_user|vzalloc_node|VM_MAP)\b", txt) and "vmalloc.h" not in txt:
+                    m_inc = re.search(r"(?m)^#include\s+", txt)
+                    if m_inc:
+                        txt = txt[:m_inc.start()] + "#include <linux/vmalloc.h>\n" + txt[m_inc.start():]
+                    else:
+                        txt = "#include <linux/vmalloc.h>\n" + txt
+                    cam_counts["vmalloc"] += 1
+                # Wrap struct platform_driver & struct i3c_driver .remove callbacks with 6.12 void trampolines
+                # (safe for int, int32_t, and cross-TU .remove functions without touching headers!)
+                def _wrap_remove(m):
+                    drv_type = m.group(1)
+                    drv_decl = m.group(0)
+                    rm = re.search(r'(\.remove\s*=\s*)([A-Za-z_]\w*)', drv_decl)
+                    if not rm:
+                        return drv_decl
+                    fn = rm.group(2)
+                    if fn.endswith("_void"):
+                        return drv_decl
+                    arg_t = "struct platform_device *pdev" if drv_type == "platform_driver" else "struct i3c_device *pdev"
+                    wfn = f"{fn}_void"
+                    cam_counts["remove_wrap"] += 1
+                    wrapper = f"static void {wfn}({arg_t})\n{{\n\t{fn}(pdev);\n}}\n\n"
+                    return wrapper + drv_decl[:rm.start(2)] + wfn + drv_decl[rm.end(2):]
+                txt = re.sub(
+                    r'(?:static\s+)?struct\s+(platform_driver|i3c_driver)\s+\w+\s*=\s*\{.*?\n\};',
+                    _wrap_remove,
+                    txt,
+                    flags=re.S,
+                )
+            if txt != orig:
+                cp.write_text(txt)
+        cam_soc_u = xm_cam / "drivers/cam_utils/cam_soc_util.c"
+        if cam_soc_u.exists():
+            st = cam_soc_u.read_text(errors="replace")
+            if "gpio_free_array(gpio_tbl, size);" in st:
+                st = st.replace(
+                    "gpio_free_array(gpio_tbl, size);",
+                    "for (i = 0; i < size; i++)\n\t\t\tgpio_free(gpio_tbl[i].gpio);",
+                )
+                cam_soc_u.write_text(st)
+                print("[overlay] Replaced removed 6.12 gpio_free_array() in camera-kernel/drivers/cam_utils/cam_soc_util.c")
+        print(f"[overlay] Ported Xiaomi dada native camera-kernel (qcom,csiphy-v2.3.0-o3 + sem1217s OIS) to Linux 6.12.120: {cam_counts}")
+
     # 2. Copy Xiaomi cs35l43 codec into dodge audio-kernel & fix audio-kernel infinite recursion (obj-y += ./)
     cs_src = xiaomi_mods / "qcom/opensource/audio-kernel/asoc/codecs/cs35l43"
     cs_dst = dodge_mods / "qcom/opensource/audio-kernel/asoc/codecs/cs35l43"

@@ -440,7 +440,7 @@ jobs:
               ("qcom_video", dm / "video-driver/msm_video", ["CONFIG_ARCH_SUN=y", f"VIDEO_ROOT={dm}/video-driver"]),
               ("qcom_eva", dm / "eva-kernel", ["CONFIG_ARCH_SUN=y", f"EVA_ROOT={dm}/eva-kernel"]),
               ("qcom_display", xm / "qcom/opensource/display-drivers", ["CONFIG_ARCH_SUN=y", "CONFIG_DRM_MSM=m", f"DISPLAY_ROOT={xm}/qcom/opensource/display-drivers", f"KERNEL_SRC={ksrc}", f"KERNEL_ROOT={ksrc}"]),
-              ("qcom_camera", dm / "camera-kernel", ["CONFIG_ARCH_SUN=y", f"CAMERA_KERNEL_ROOT={dm}/camera-kernel", f"KERNEL_ROOT={ksrc}"]),
+              ("qcom_camera", xm / "qcom/opensource/camera-kernel", ["CONFIG_ARCH_SUN=y", f"CAMERA_KERNEL_ROOT={xm}/qcom/opensource/camera-kernel", f"KERNEL_ROOT={ksrc}"]),
               ("qcom_audio", dm / "audio-kernel", ["CONFIG_ARCH_SUN=y", "MODNAME=audio_dlkm", f"KERNEL_SRC={ksrc}", f"AUDIO_ROOT={dm}/audio-kernel"]),
               ("xiaomi_cs35l43", dm / "audio-kernel/asoc/codecs/cs35l43", ["CONFIG_ARCH_SUN=y", "CONFIG_SND_SOC_CS35L43=m", f"AUDIO_ROOT={dm}/audio-kernel", f"INCS=-include {dm}/audio-kernel/config/sunautoconf.h -I{dm}/audio-kernel/include"]),
               ("qcom_bt", dm / "bt-kernel", ["CONFIG_ARCH_SUN=y", f"BT_ROOT={dm}/bt-kernel"]),
