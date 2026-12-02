@@ -277,7 +277,7 @@ def main():
     CRITICAL_ZERO_UNDEF_MODS = (
         "oplus_hans.ko", "oplus_network_vnet.ko",
         "qcom-scm.ko", "si_core_module.ko", "smcinvoke_dlkm.ko",
-        "qcom_ice.ko", "ufshcd-crypto-qti.ko", "phy-qcom-ufs-qmp-v4-sun.ko", "dwc3-msm.ko",
+        "qcom_ice.ko", "ufs-qcom.ko", "ufshcd-crypto-qti.ko", "phy-qcom-ufs-qmp-v4-sun.ko", "dwc3-msm.ko",
         "sync_fence.ko", "msm_drm.ko", "msm_kgsl.ko", "synaptics_tcm2.ko", "xiaomi_touch.ko",
         "machine_dlkm.ko", "cs35l43_dlkm.ko", "cnss2.ko", "cnss_utils.ko", "cfg80211.ko", "qca_cld3_peach_v2.ko",
         "ipam.ko", "rmnet_core.ko", "rmnet_mem.ko", "smem-mailbox.ko",

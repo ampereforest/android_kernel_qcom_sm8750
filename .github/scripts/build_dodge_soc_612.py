@@ -196,8 +196,9 @@ def collect_enabled_modules(dq: Path, all_mods: list[dict], cfg_map: dict[str, s
         if not isinstance(out_ko, str) or not out_ko.endswith(".ko"):
             continue
         # Skip QTI battery charger (replaced by Xiaomi MCA), memory_dump_v2 (PS_HOLD reset on Xiaomi dada),
-        # legacy qseecom_dlkm (replaced by smcinvoke on SM8750), duplicate ufs-qcom, and Oplus-only drivers
-        if out_ko in ("qti_battery_charger.ko", "oplus_bsp_chg.ko", "memory_dump_v2.ko", "qseecom_dlkm.ko", "ufs-qcom.ko"):
+        # legacy qseecom_dlkm (replaced by smcinvoke on SM8750), and Oplus-only drivers.
+        # NOTE: ufs-qcom.ko MUST be built because CONFIG_SCSI_UFS_QCOM is not set in GKI Image!
+        if out_ko in ("qti_battery_charger.ko", "oplus_bsp_chg.ko", "memory_dump_v2.ko", "qseecom_dlkm.ko"):
             continue
         if out_ko in seen_out:
             continue
