@@ -1,9 +1,9 @@
-name: Build tarostream 6.12.119 (Xiaomi 15 dada / ColorOS 17 v7.10)
+name: Build tarostream 6.12.120 (Xiaomi 15 dada / ColorOS 17 v9.0)
 
 on:
   push:
     branches:
-      - tarostream-6.12.119
+      - tarostream-6.12.120
     paths-ignore:
       - '.github/installer/**'
       - '.github/workflows/build-keycheck.yml'
@@ -42,7 +42,7 @@ concurrency:
 
 jobs:
   build-612-bakasu:
-    name: Build 6.12.119 Full + SM8750 + OOT + Oplus Bridges (BakaSU)
+    name: Build 6.12.120 Full + SM8750 + OOT + Oplus Bridges (BakaSU)
     runs-on: ubuntu-latest
     timeout-minutes: 240
 
@@ -53,7 +53,7 @@ jobs:
           sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL /usr/share/swift || true
           df -h / "$RUNNER_TEMP"
 
-      - name: Checkout tarostream-6.12.119
+      - name: Checkout tarostream-6.12.120
         uses: actions/checkout@v4
         with:
           fetch-depth: 1
@@ -132,9 +132,9 @@ jobs:
             out_gki_cache
             dist/boot
             dist/system_dlkm
-          key: gki-6.12.119-v2-bakasu-${{ inputs.lto_mode || 'thin' }}-${{ hashFiles('Makefile', 'arch/arm64/Makefile', 'arch/arm64/configs/tarostream_dada_6.12.fragment', 'block/adios.c', 'drivers/firmware/cirrus/Kconfig', 'drivers/firmware/cirrus/cs_dsp.c', 'drivers/gpu/drm/drm_atomic_helper.c', 'drivers/misc/Kconfig', 'drivers/misc/ntsync.c', 'fs/erofs/decompressor.c', 'fs/f2fs/vip.c', 'fs/f2fs/hybrid.c', 'fs/f2fs/sysfs.c', 'fs/nomount/nomount.c', 'fs/smb/client/cifsfs.c', 'fs/susfs.c', 'include/linux/compiler_types.h') }}
+          key: gki-6.12.120-v2-bakasu-${{ inputs.lto_mode || 'thin' }}-${{ hashFiles('Makefile', 'arch/arm64/Makefile', 'arch/arm64/configs/tarostream_dada_6.12.fragment', 'block/adios.c', 'drivers/firmware/cirrus/Kconfig', 'drivers/firmware/cirrus/cs_dsp.c', 'drivers/gpu/drm/drm_atomic_helper.c', 'drivers/misc/Kconfig', 'drivers/misc/ntsync.c', 'fs/erofs/decompressor.c', 'fs/f2fs/vip.c', 'fs/f2fs/hybrid.c', 'fs/f2fs/sysfs.c', 'fs/nomount/nomount.c', 'fs/smb/client/cifsfs.c', 'fs/susfs.c', 'include/linux/compiler_types.h') }}
 
-      - name: Stage 1 — Compile GKI 6.12.119-4k-tarostream Image-bakasu & system_dlkm
+      - name: Stage 1 — Compile GKI 6.12.120-4k-tarostream Image-bakasu & system_dlkm
         env:
           LTO_MODE: ${{ inputs.lto_mode || 'thin' }}
           GKI_CACHE_HIT: ${{ steps.cache-gki.outputs.cache-hit }}
@@ -216,7 +216,7 @@ jobs:
             out_gki_cache
             dist/boot
             dist/system_dlkm
-          key: gki-6.12.119-v2-bakasu-${{ inputs.lto_mode || 'thin' }}-${{ hashFiles('Makefile', 'arch/arm64/Makefile', 'arch/arm64/configs/tarostream_dada_6.12.fragment', 'block/adios.c', 'drivers/firmware/cirrus/Kconfig', 'drivers/firmware/cirrus/cs_dsp.c', 'drivers/gpu/drm/drm_atomic_helper.c', 'drivers/misc/Kconfig', 'drivers/misc/ntsync.c', 'fs/erofs/decompressor.c', 'fs/f2fs/vip.c', 'fs/f2fs/hybrid.c', 'fs/f2fs/sysfs.c', 'fs/nomount/nomount.c', 'fs/smb/client/cifsfs.c', 'fs/susfs.c', 'include/linux/compiler_types.h') }}
+          key: gki-6.12.120-v2-bakasu-${{ inputs.lto_mode || 'thin' }}-${{ hashFiles('Makefile', 'arch/arm64/Makefile', 'arch/arm64/configs/tarostream_dada_6.12.fragment', 'block/adios.c', 'drivers/firmware/cirrus/Kconfig', 'drivers/firmware/cirrus/cs_dsp.c', 'drivers/gpu/drm/drm_atomic_helper.c', 'drivers/misc/Kconfig', 'drivers/misc/ntsync.c', 'fs/erofs/decompressor.c', 'fs/f2fs/vip.c', 'fs/f2fs/hybrid.c', 'fs/f2fs/sysfs.c', 'fs/nomount/nomount.c', 'fs/smb/client/cifsfs.c', 'fs/susfs.c', 'include/linux/compiler_types.h') }}
 
       - name: Stage 2 — Build 0-NEON ColorOS 17 Oplus Bridges (oplus_hans & oplus_network_vnet)
         run: |
@@ -585,18 +585,18 @@ jobs:
           cp .github/anykernel/anykernel.sh "$AK_DIR/anykernel.sh"
           sed -i "s/__ROOT_NAME__/BakaSU/g" "$AK_DIR/anykernel.sh"
           cp dist/boot/Image-bakasu "$AK_DIR/Image"
-          (cd "$AK_DIR" && zip -r9 "$GITHUB_WORKSPACE/dist/tarostream-6.12.119-BakaSU-AnyKernel3.zip" .)
+          (cd "$AK_DIR" && zip -r9 "$GITHUB_WORKSPACE/dist/tarostream-6.12.120-BakaSU-AnyKernel3.zip" .)
 
-      - name: Upload BakaSU Full 6.12.119 Artifacts
+      - name: Upload BakaSU Full 6.12.120 Artifacts
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: tarostream-6.12.119-bakasu-${{ github.run_number }}
+          name: tarostream-6.12.120-bakasu-${{ github.run_number }}
           path: dist/
           retention-days: 14
 
   build-612-kernelsu:
-    name: Build 6.12.119 GKI Image-ksu + AnyKernel3 (KernelSU)
+    name: Build 6.12.120 GKI Image-ksu + AnyKernel3 (KernelSU)
     runs-on: ubuntu-latest
     timeout-minutes: 120
 
@@ -607,7 +607,7 @@ jobs:
           sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL /usr/share/swift || true
           df -h / "$RUNNER_TEMP"
 
-      - name: Checkout tarostream-6.12.119
+      - name: Checkout tarostream-6.12.120
         uses: actions/checkout@v4
         with:
           fetch-depth: 1
@@ -703,9 +703,9 @@ jobs:
           path: |
             dist/boot
             dist/system_dlkm
-          key: gki-6.12.119-v2-kernelsu-${{ inputs.kernelsu_ref || '339c2ac700e71ed2f33067dab137fc5a74b56725' }}-${{ inputs.lto_mode || 'thin' }}-${{ hashFiles('Makefile', 'arch/arm64/Makefile', 'arch/arm64/configs/tarostream_dada_6.12.fragment', '.github/patches/10_enable_susfs_for_ksu.patch', 'block/adios.c', 'drivers/firmware/cirrus/Kconfig', 'drivers/firmware/cirrus/cs_dsp.c', 'drivers/gpu/drm/drm_atomic_helper.c', 'drivers/misc/Kconfig', 'drivers/misc/ntsync.c', 'fs/erofs/decompressor.c', 'fs/f2fs/vip.c', 'fs/f2fs/hybrid.c', 'fs/f2fs/sysfs.c', 'fs/nomount/nomount.c', 'fs/smb/client/cifsfs.c', 'fs/susfs.c', 'include/linux/compiler_types.h') }}
+          key: gki-6.12.120-v2-kernelsu-${{ inputs.kernelsu_ref || '339c2ac700e71ed2f33067dab137fc5a74b56725' }}-${{ inputs.lto_mode || 'thin' }}-${{ hashFiles('Makefile', 'arch/arm64/Makefile', 'arch/arm64/configs/tarostream_dada_6.12.fragment', '.github/patches/10_enable_susfs_for_ksu.patch', 'block/adios.c', 'drivers/firmware/cirrus/Kconfig', 'drivers/firmware/cirrus/cs_dsp.c', 'drivers/gpu/drm/drm_atomic_helper.c', 'drivers/misc/Kconfig', 'drivers/misc/ntsync.c', 'fs/erofs/decompressor.c', 'fs/f2fs/vip.c', 'fs/f2fs/hybrid.c', 'fs/f2fs/sysfs.c', 'fs/nomount/nomount.c', 'fs/smb/client/cifsfs.c', 'fs/susfs.c', 'include/linux/compiler_types.h') }}
 
-      - name: Compile GKI 6.12.119-4k-tarostream Image-ksu & system_dlkm
+      - name: Compile GKI 6.12.120-4k-tarostream Image-ksu & system_dlkm
         env:
           LTO_MODE: ${{ inputs.lto_mode || 'thin' }}
           GKI_CACHE_HIT: ${{ steps.cache-gki-ksu.outputs.cache-hit }}
@@ -775,7 +775,7 @@ jobs:
           path: |
             dist/boot
             dist/system_dlkm
-          key: gki-6.12.119-v2-kernelsu-${{ inputs.kernelsu_ref || '339c2ac700e71ed2f33067dab137fc5a74b56725' }}-${{ inputs.lto_mode || 'thin' }}-${{ hashFiles('Makefile', 'arch/arm64/Makefile', 'arch/arm64/configs/tarostream_dada_6.12.fragment', '.github/patches/10_enable_susfs_for_ksu.patch', 'block/adios.c', 'drivers/firmware/cirrus/Kconfig', 'drivers/firmware/cirrus/cs_dsp.c', 'drivers/gpu/drm/drm_atomic_helper.c', 'drivers/misc/Kconfig', 'drivers/misc/ntsync.c', 'fs/erofs/decompressor.c', 'fs/f2fs/vip.c', 'fs/f2fs/hybrid.c', 'fs/f2fs/sysfs.c', 'fs/nomount/nomount.c', 'fs/smb/client/cifsfs.c', 'fs/susfs.c', 'include/linux/compiler_types.h') }}
+          key: gki-6.12.120-v2-kernelsu-${{ inputs.kernelsu_ref || '339c2ac700e71ed2f33067dab137fc5a74b56725' }}-${{ inputs.lto_mode || 'thin' }}-${{ hashFiles('Makefile', 'arch/arm64/Makefile', 'arch/arm64/configs/tarostream_dada_6.12.fragment', '.github/patches/10_enable_susfs_for_ksu.patch', 'block/adios.c', 'drivers/firmware/cirrus/Kconfig', 'drivers/firmware/cirrus/cs_dsp.c', 'drivers/gpu/drm/drm_atomic_helper.c', 'drivers/misc/Kconfig', 'drivers/misc/ntsync.c', 'fs/erofs/decompressor.c', 'fs/f2fs/vip.c', 'fs/f2fs/hybrid.c', 'fs/f2fs/sysfs.c', 'fs/nomount/nomount.c', 'fs/smb/client/cifsfs.c', 'fs/susfs.c', 'include/linux/compiler_types.h') }}
 
       - name: Verify KernelSU Image & Kconfigs Gate
         run: |
@@ -802,13 +802,13 @@ jobs:
           cp .github/anykernel/anykernel.sh "$AK_DIR/anykernel.sh"
           sed -i "s/__ROOT_NAME__/KernelSU/g" "$AK_DIR/anykernel.sh"
           cp dist/boot/Image-ksu "$AK_DIR/Image"
-          (cd "$AK_DIR" && zip -r9 "$GITHUB_WORKSPACE/dist/tarostream-6.12.119-KernelSU-AnyKernel3.zip" .)
+          (cd "$AK_DIR" && zip -r9 "$GITHUB_WORKSPACE/dist/tarostream-6.12.120-KernelSU-AnyKernel3.zip" .)
 
-      - name: Upload KernelSU 6.12.119 Artifacts
+      - name: Upload KernelSU 6.12.120 Artifacts
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: tarostream-6.12.119-kernelsu-${{ github.run_number }}
+          name: tarostream-6.12.120-kernelsu-${{ github.run_number }}
           path: dist/
           retention-days: 14
 
@@ -819,7 +819,7 @@ jobs:
     timeout-minutes: 20
 
     steps:
-      - name: Checkout tarostream-6.12.119
+      - name: Checkout tarostream-6.12.120
         uses: actions/checkout@v4
         with:
           fetch-depth: 1
@@ -837,8 +837,8 @@ jobs:
           from pathlib import Path
 
           dl = Path("parity_dl")
-          bakasu_dir = next(dl.glob("tarostream-6.12.119-bakasu-*"))
-          ksu_dir = next(dl.glob("tarostream-6.12.119-kernelsu-*"))
+          bakasu_dir = next(dl.glob("tarostream-6.12.120-bakasu-*"))
+          ksu_dir = next(dl.glob("tarostream-6.12.120-kernelsu-*"))
 
           def load_symvers(p: Path) -> dict[str, int]:
               d = {}
@@ -853,8 +853,8 @@ jobs:
 
           img_b = (bakasu_dir / "boot/Image-bakasu").read_bytes()
           img_k = (ksu_dir / "boot/Image-ksu").read_bytes()
-          assert b"6.12.119-4k-tarostream" in img_b, "Image-bakasu missing UTS_RELEASE"
-          assert b"6.12.119-4k-tarostream" in img_k, "Image-ksu missing UTS_RELEASE"
+          assert b"6.12.120-4k-tarostream" in img_b, "Image-bakasu missing UTS_RELEASE"
+          assert b"6.12.120-4k-tarostream" in img_k, "Image-ksu missing UTS_RELEASE"
 
           sv_b = load_symvers(bakasu_dir / "boot/gki.Module.symvers")
           sv_k = load_symvers(ksu_dir / "boot/gki.Module.symvers")
@@ -917,6 +917,6 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: tarostream-6.12.119-kmi-parity-${{ github.run_number }}
+          name: tarostream-6.12.120-kmi-parity-${{ github.run_number }}
           path: kmi_parity_report.json
           retention-days: 14

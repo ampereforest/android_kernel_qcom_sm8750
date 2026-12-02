@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-Build Dodge-CLO SM8750 (sun) 6.12 SoC modules cleanly against cached GKI 6.12.119 out_gki
+Build Dodge-CLO SM8750 (sun) 6.12 SoC modules cleanly against cached GKI 6.12.120 out_gki
 by AST-parsing all **/modules.bzl files in dodge-sm8750-qcom and configs/sun_perf*.bzl.
 
 Two-pass Kbuild architecture:
@@ -151,7 +151,7 @@ def config_enabled(cfg_name, cfg_map: dict[str, str]) -> bool:
 
 def write_soc_autoconf(cfg_map: dict[str, str], gki_cfg: dict[str, str], out_h: Path):
     lines = [
-        "/* Auto-generated SM8750 (sun) + Xiaomi 15 (dada) 6.12.119 SoC autoconf */",
+        "/* Auto-generated SM8750 (sun) + Xiaomi 15 (dada) 6.12.120 SoC autoconf */",
         "#ifndef __TAROSTREAM_SOC_AUTOCONF_H__",
         "#define __TAROSTREAM_SOC_AUTOCONF_H__",
     ]

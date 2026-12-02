@@ -1,10 +1,10 @@
 ### AnyKernel3 Ramdisk Mod Script
 ## osm0sis @ xda-developers
-## tarostream 6.12.119 GKI Drop-In Installer (Xiaomi 15 dada / SM8750)
+## tarostream 6.12.120 GKI Drop-In Installer (Xiaomi 15 dada / SM8750)
 
 ### AnyKernel setup
 properties() { '
-kernel.string=tarostream 6.12.119 (__ROOT_NAME__ + SUSFS + NoMount + DroidSpaces)
+kernel.string=tarostream 6.12.120 (__ROOT_NAME__ + SUSFS + NoMount + DroidSpaces)
 do.devicecheck=0
 do.modules=0
 do.systemless=0
@@ -33,7 +33,7 @@ no_magisk_check=1
 
 ui_print " "
 ui_print "=============================================="
-ui_print "  tarostream 6.12.119 — Xiaomi 15 (dada)"
+ui_print "  tarostream 6.12.120 — Xiaomi 15 (dada)"
 ui_print "  ColorOS 17 V6 Port MOD v7.10"
 ui_print "  __ROOT_NAME__ + SUSFS + NoMount + DroidSpaces"
 ui_print "=============================================="

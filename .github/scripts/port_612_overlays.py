@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-Apply Xiaomi 15 (dada) 6.12.119 overlays onto Dodge-CLO SM8750 trees:
+Apply Xiaomi 15 (dada) 6.12.120 overlays onto Dodge-CLO SM8750 trees:
   1. Convert dodge-sm8750-qcom/configs/{sun_perf.bzl,sun_perf_oplus.bzl} +
      Xiaomi dada hardware Kconfigs into a Kconfig fragment.
   2. Overlay .github/oot/dada_drivers/ into dodge-sm8750-qcom/ and wire
@@ -63,7 +63,7 @@ def generate_soc_config_fragment(dodge_qcom: Path, out_frag: Path):
     }
     cfg.update(dada_overrides)
 
-    lines = ["# Auto-generated SM8750 (sun) + Xiaomi 15 (dada) 6.12.119 SoC config fragment"]
+    lines = ["# Auto-generated SM8750 (sun) + Xiaomi 15 (dada) 6.12.120 SoC config fragment"]
     for k, v in sorted(cfg.items()):
         if not k.startswith("CONFIG_"):
             continue
@@ -469,7 +469,7 @@ def fix_612_apis_in_tree(root: Path):
 
 
 def overlay_xiaomi_oot(xiaomi_mods: Path, dodge_mods: Path):
-    # 1. Port Xiaomi 15 (dada) native display-drivers (with mi_disp + o3_42_0d_0a LTPO OLED) to Linux 6.12.119
+    # 1. Port Xiaomi 15 (dada) native display-drivers (with mi_disp + o3_42_0d_0a LTPO OLED) to Linux 6.12.120
     xm_disp = xiaomi_mods / "qcom/opensource/display-drivers"
     dg_disp = dodge_mods / "qcom/opensource/display-drivers"
     if xm_disp.exists():
@@ -479,7 +479,7 @@ def overlay_xiaomi_oot(xiaomi_mods: Path, dodge_mods: Path):
         xm_mst = xm_disp / "msm/dp/dp_mst_drm.c"
         if dg_mst.exists() and xm_mst.exists():
             shutil.copy2(dg_mst, xm_mst)
-        # Patch msm/msm_drv.c for 6.12 DRM APIs (keep 1-arg drm_fb_helper_restore_fbdev_mode_unlocked for AOSP 6.12.119)
+        # Patch msm/msm_drv.c for 6.12 DRM APIs (keep 1-arg drm_fb_helper_restore_fbdev_mode_unlocked for AOSP 6.12.120)
         xm_drv = xm_disp / "msm/msm_drv.c"
         if xm_drv.exists():
             mt = xm_drv.read_text(errors="replace")
@@ -538,13 +538,22 @@ def overlay_xiaomi_oot(xiaomi_mods: Path, dodge_mods: Path):
                     "\t.mmap               = msm_lease_mmap,\n\t.fop_flags          = FOP_UNSIGNED_OFFSET,\n};",
                 )
                 xm_lease.write_text(lt)
+        # Patch msm/dp/dp_altmode.c for Dodge-CLO 8-arg dwc3_msm_set_dp_mode()
+        xm_dp_alt = xm_disp / "msm/dp/dp_altmode.c"
+        if xm_dp_alt.exists():
+            at = xm_dp_alt.read_text(errors="replace")
+            at = at.replace(
+                "dwc3_msm_set_dp_mode(&usb_pdev->dev, altmode->connected, altmode->lanes);",
+                "dwc3_msm_set_dp_mode(&usb_pdev->dev, altmode->connected, altmode->lanes, 0, 0, 0, 0, 0);",
+            )
+            xm_dp_alt.write_text(at)
         # Relax -Werror in msm/Kbuild so benign 6.12 compiler warnings don't abort msm_drm.ko
         xm_kb = xm_disp / "msm/Kbuild"
         if xm_kb.exists():
             kt = xm_kb.read_text(errors="replace")
             kt = kt.replace("-Werror\\", "-Wno-error\\")
             xm_kb.write_text(kt)
-        print("[overlay] Ported Xiaomi dada native display-drivers (with mi_disp) to Linux 6.12.119")
+        print("[overlay] Ported Xiaomi dada native display-drivers (with mi_disp) to Linux 6.12.120")
 
     # 2. Copy Xiaomi cs35l43 codec into dodge audio-kernel & fix audio-kernel infinite recursion (obj-y += ./)
     cs_src = xiaomi_mods / "qcom/opensource/audio-kernel/asoc/codecs/cs35l43"
@@ -608,14 +617,14 @@ def overlay_xiaomi_oot(xiaomi_mods: Path, dodge_mods: Path):
             kgsl_gov.write_text("#include <linux/of.h>\n" + gt)
             print("[overlay] Added <linux/of.h> to graphics-kernel/governor_msm_adreno_tz.c")
 
-    # 3c. Fix AOSP 6.12.119 1-arg drm_fb_helper_restore_fbdev_mode_unlocked in display-drivers/msm/msm_drv.c
+    # 3c. Fix AOSP 6.12.120 1-arg drm_fb_helper_restore_fbdev_mode_unlocked in display-drivers/msm/msm_drv.c
     msm_drv = dodge_mods / "qcom/opensource/display-drivers/msm/msm_drv.c"
     if msm_drv.exists():
         mt = msm_drv.read_text(errors="replace")
         if "LINUX_VERSION_CODE >= KERNEL_VERSION(6, 12, 112)" in mt:
             mt = mt.replace(
                 "#if (LINUX_VERSION_CODE >= KERNEL_VERSION(6, 12, 112))",
-                "#if 0 /* AOSP android16-6.12-lts 6.12.119 keeps 1-arg drm_fb_helper_restore_fbdev_mode_unlocked */",
+                "#if 0 /* AOSP android16-6.12-lts 6.12.120 keeps 1-arg drm_fb_helper_restore_fbdev_mode_unlocked */",
             )
             msm_drv.write_text(mt)
             print("[overlay] Fixed 1-arg drm_fb_helper_restore_fbdev_mode_unlocked in display-drivers/msm/msm_drv.c")

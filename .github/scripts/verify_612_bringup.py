@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """
-Automated 6.12.119 Tarostream Boot-Safety, 0-NEON, Kconfig, Vermagic & Symbol Gate.
+Automated 6.12.120 Tarostream Boot-Safety, 0-NEON, Kconfig, Vermagic & Symbol Gate.
 Enforces every ColorOS 17 V6 v7.10 stability requirement on GitHub Actions:
-  1. Kernel Image & version string (6.12.119-4k-tarostream)
+  1. Kernel Image & version string (6.12.120-4k-tarostream)
   2. Required thermal/power/scheduler/F2FS/KSU/SUSFS/NoMount/DroidSpaces Kconfigs
   3. Zero unprotected ARM64 NEON/FP/SVE instructions across ALL built .ko modules
      (Batch 5 art::CodeInfo SIGSEGV regression prevention)
@@ -178,7 +178,7 @@ def main():
     ap.add_argument("--config", required=True, type=Path)
     ap.add_argument("--symvers", action="append", default=[])
     ap.add_argument("--ko-dir", action="append", default=[])
-    ap.add_argument("--expected-vermagic-prefix", default="6.12.119-4k-tarostream")
+    ap.add_argument("--expected-vermagic-prefix", default="6.12.120-4k-tarostream")
     ap.add_argument("--llvm-objdump", default="llvm-objdump")
     ap.add_argument("--llvm-nm", default="llvm-nm")
     ap.add_argument("--llvm-objcopy", default="llvm-objcopy")
@@ -277,7 +277,7 @@ def main():
     CRITICAL_ZERO_UNDEF_MODS = (
         "oplus_hans.ko", "oplus_network_vnet.ko",
         "qcom-scm.ko", "si_core_module.ko", "smcinvoke_dlkm.ko",
-        "qcom_ice.ko", "ufs_qcom.ko", "dwc3-msm.ko",
+        "qcom_ice.ko", "ufshcd-crypto-qti.ko", "phy-qcom-ufs-qmp-v4-sun.ko", "dwc3-msm.ko",
         "sync_fence.ko", "msm_drm.ko", "msm_kgsl.ko", "synaptics_tcm2.ko", "xiaomi_touch.ko",
         "machine_dlkm.ko", "cs35l43_dlkm.ko", "cnss2.ko", "cnss_utils.ko", "cfg80211.ko", "qca_cld3_peach_v2.ko",
         "ipam.ko", "rmnet_core.ko", "rmnet_mem.ko", "smem-mailbox.ko",
