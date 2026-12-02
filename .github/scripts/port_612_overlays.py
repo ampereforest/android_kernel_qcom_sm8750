@@ -229,6 +229,19 @@ source "$(KCONFIG_EXT_PREFIX)drivers/input/fingerprint/mi_fp/Kconfig"
             )
             bc_h.write_text(bt)
 
+    # 8. Downgrade benign Xiaomi dada UFS Hibern8 rx/tx_sym*_mux_clk dev_err spam to dev_dbg
+    ufs_phy_c = dodge_qcom / "drivers/phy/qualcomm/phy-qcom-ufs.c"
+    if ufs_phy_c.exists():
+        ut = ufs_phy_c.read_text(errors="replace")
+        ut_new = re.sub(
+            r'dev_err_ratelimited\(dev,\s*"%s: fail (rx_sym[01]|tx_sym0)_mux_clk %d\\n"',
+            r'dev_dbg(dev, "%s: fail \1_mux_clk %d\\n"',
+            ut,
+        )
+        if ut_new != ut:
+            ufs_phy_c.write_text(ut_new)
+            print("[overlay] Silenced benign UFS H8 *_mux_clk dev_err_ratelimited spam in phy-qcom-ufs.c")
+
     # Ensure -mgeneral-regs-only across all added subdirs
     for mk in (dodge_qcom / "drivers/power/supply/mca/Kbuild",
                dodge_qcom / "drivers/misc/mitee/Makefile",
@@ -816,6 +829,14 @@ def overlay_xiaomi_oot(xiaomi_mods: Path, dodge_mods: Path):
         t = t.replace(
             "INIT_DELAYED_WORK(&tcm->signal_work, syna_tmd_signal_work);",
             "#ifdef CONFIG_TOUCH_FACTORY_BUILD\n\tINIT_DELAYED_WORK(&tcm->signal_work, syna_tmd_signal_work);\n#endif",
+        )
+        t = t.replace(
+            "schedule_delayed_work(&tcm_hcd->signal_work, 1 * HZ);",
+            "#ifdef CONFIG_TOUCH_FACTORY_BUILD\n\t\tschedule_delayed_work(&tcm_hcd->signal_work, 1 * HZ);\n#endif",
+        )
+        t = t.replace(
+            "cancel_delayed_work_sync(&tcm->signal_work);",
+            "#ifdef CONFIG_TOUCH_FACTORY_BUILD\n\tcancel_delayed_work_sync(&tcm->signal_work);\n#endif",
         )
         t = t.replace(
             "\tsyna_tcm_enable_touch_raw(0);",

@@ -18,7 +18,7 @@ import sys
 from pathlib import Path
 
 REQUIRED_KCONFIGS = [
-    ("CONFIG_LOCALVERSION", '"-4k-tarostream"'),
+    ("CONFIG_LOCALVERSION", '"-android16-4k-tarostream"'),
     ("CONFIG_WQ_POWER_EFFICIENT_DEFAULT", "y"),
     ("CONFIG_RCU_LAZY", "y"),
     ("CONFIG_RCU_LAZY_DEFAULT_OFF", None),
@@ -37,6 +37,22 @@ REQUIRED_KCONFIGS = [
     ("CONFIG_MODVERSIONS", "y"),
     ("CONFIG_TRIM_UNUSED_KSYMS", None),
     ("CONFIG_FW_CS_DSP", "m"),
+    ("CONFIG_SHMEM", "y"),
+    # Linux 6.12 Security Hardening Gate
+    ("CONFIG_ARM64_PTR_AUTH", "y"),
+    ("CONFIG_ARM64_PTR_AUTH_KERNEL", "y"),
+    ("CONFIG_ARM64_BTI", "y"),
+    ("CONFIG_ARM64_BTI_KERNEL", "y"),
+    ("CONFIG_SHADOW_CALL_STACK", "y"),
+    ("CONFIG_RANDOMIZE_BASE", "y"),
+    ("CONFIG_UNMAP_KERNEL_AT_EL0", "y"),
+    ("CONFIG_BPF_UNPRIV_DEFAULT_OFF", "y"),
+    ("CONFIG_BPF_JIT_ALWAYS_ON", "y"),
+    ("CONFIG_HARDENED_USERCOPY", "y"),
+    ("CONFIG_FORTIFY_SOURCE", "y"),
+    ("CONFIG_SLAB_FREELIST_RANDOM", "y"),
+    ("CONFIG_SLAB_FREELIST_HARDENED", "y"),
+    ("CONFIG_SHUFFLE_PAGE_ALLOCATOR", "y"),
     ("CONFIG_KSU", "y"),
     ("CONFIG_KSU_SUSFS", "y"),
     ("CONFIG_NOMOUNT", "y"),
@@ -178,7 +194,7 @@ def main():
     ap.add_argument("--config", required=True, type=Path)
     ap.add_argument("--symvers", action="append", default=[])
     ap.add_argument("--ko-dir", action="append", default=[])
-    ap.add_argument("--expected-vermagic-prefix", default="6.12.120-4k-tarostream")
+    ap.add_argument("--expected-vermagic-prefix", default="6.12.120-android16-4k-tarostream")
     ap.add_argument("--llvm-objdump", default="llvm-objdump")
     ap.add_argument("--llvm-nm", default="llvm-nm")
     ap.add_argument("--llvm-objcopy", default="llvm-objcopy")
@@ -278,12 +294,15 @@ def main():
         "oplus_hans.ko", "oplus_network_vnet.ko",
         "qcom-scm.ko", "si_core_module.ko", "smcinvoke_dlkm.ko",
         "qcom_ice.ko", "ufs-qcom.ko", "ufshcd-crypto-qti.ko", "phy-qcom-ufs-qmp-v4-sun.ko", "dwc3-msm.ko",
+        "qcom-reboot-reason.ko", "sched-walt.ko", "msm_memshare.ko", "msm_sharedmem.ko",
         "sync_fence.ko", "msm_drm.ko", "msm_kgsl.ko", "synaptics_tcm2.ko", "xiaomi_touch.ko",
-        "machine_dlkm.ko", "cs35l43_dlkm.ko", "cnss2.ko", "cnss_utils.ko", "cfg80211.ko", "qca_cld3_peach_v2.ko",
+        "pinctrl_lpi_dlkm.ko", "swr_haptics_dlkm.ko", "machine_dlkm.ko", "cs35l43_dlkm.ko",
+        "cnss2.ko", "cnss_utils.ko", "cfg80211.ko", "qca_cld3_peach_v2.ko",
         "ipam.ko", "rmnet_core.ko", "rmnet_mem.ko", "smem-mailbox.ko",
         "qcom_wdt_core.ko", "gh_virt_wdt.ko", "mpam.ko", "cpu_mpam.ko", "platform_mpam.ko",
         "qcom-hv-haptics.ko", "camera.ko",
     )
+    kgsl_shmem_enabled = False
     if not args.gki_only:
         for req in CRITICAL_ZERO_UNDEF_MODS:
             if req not in ko_names:
@@ -293,6 +312,12 @@ def main():
                 errors.append(f"Forbidden SM8750 dada hazard module present: {banned}")
         if "qtee_shmbridge_allocate_shm" not in qcom_scm_exports and "qtee_shmbridge_allocate_shm" not in all_exported:
             errors.append("qcom-scm.ko does NOT export qtee_shmbridge_allocate_shm (CONFIG_QTEE_SHM_BRIDGE missing — breaks smcinvoke!)")
+        for ko in kos:
+            if ko.name == "msm_kgsl.ko":
+                nm_kgsl = subprocess.run([args.llvm_nm, str(ko)], capture_output=True, text=True)
+                kgsl_shmem_enabled = "kgsl_register_shmem_callback" in nm_kgsl.stdout
+        if not kgsl_shmem_enabled:
+            errors.append("msm_kgsl.ko missing kgsl_register_shmem_callback (CONFIG_QCOM_KGSL_USE_SHMEM not enabled!)")
         for crit in CRITICAL_ZERO_UNDEF_MODS:
             if crit in elf_unresolved_summary:
                 errors.append(f"Critical module {crit} has unresolved ELF UND symbols: {elf_unresolved_summary[crit]}")
@@ -325,6 +350,7 @@ def main():
         "elf_unresolved_modules_count": len(elf_unresolved_summary),
         "elf_unresolved_sample": dict(list(elf_unresolved_summary.items())[:25]),
         "qtee_shmbridge_exported": "qtee_shmbridge_allocate_shm" in qcom_scm_exports,
+        "kgsl_use_shmem_enabled": kgsl_shmem_enabled,
         "warnings": warnings,
         "errors": errors,
         "passed": len(errors) == 0,
