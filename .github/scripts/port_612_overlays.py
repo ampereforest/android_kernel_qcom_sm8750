@@ -521,11 +521,11 @@ def overlay_xiaomi_oot(xiaomi_mods: Path, dodge_mods: Path):
                 it,
             )
             xm_iou.write_text(it)
-        # Ensure <linux/vmalloc.h> in every display-drivers .c file using vmalloc/vzalloc/vfree
+        # Ensure <linux/vmalloc.h> in every display-drivers .c file using vmalloc/vzalloc/vfree/vmap/vunmap
         vm_count = 0
         for cp in sorted(xm_disp.rglob("*.c")):
             vt = cp.read_text(errors="replace")
-            if re.search(r"\b(v[zm]alloc|vfree|vmalloc_user|vzalloc_node)\s*\(", vt) and "vmalloc.h" not in vt:
+            if re.search(r"\b(v[zm]alloc|vfree|vmap|vunmap|vmalloc_user|vzalloc_node|VM_MAP)\b", vt) and "vmalloc.h" not in vt:
                 m_inc = re.search(r"(?m)^#include\s+", vt)
                 if m_inc:
                     vt = vt[:m_inc.start()] + "#include <linux/vmalloc.h>\n" + vt[m_inc.start():]
