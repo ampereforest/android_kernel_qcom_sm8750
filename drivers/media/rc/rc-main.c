@@ -2005,7 +2005,6 @@ out_dev:
 out_rx_free:
 	scoped_guard(mutex, &dev->lock)
 		dev->registered = false;
-out_free_table:
 	if (dev->driver_type != RC_DRIVER_IR_RAW_TX)
 		ir_free_table(&dev->rc_map);
 out_raw:
