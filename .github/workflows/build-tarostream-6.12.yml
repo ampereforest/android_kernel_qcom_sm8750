@@ -80,10 +80,20 @@ jobs:
           set -euo pipefail
           CLANG_DIR="${RUNNER_TEMP}/clang"
           if [ ! -x "${CLANG_DIR}/bin/clang" ]; then
-            mkdir -p "$CLANG_DIR"
             URL="https://android.googlesource.com/platform/prebuilts/clang/host/linux-x86/+archive/refs/heads/main-kernel/${CLANG_VERSION}.tar.gz"
-            echo "Downloading ${URL}..."
-            curl -fLsS "$URL" | tar -xz -C "$CLANG_DIR"
+            TGZ="${RUNNER_TEMP}/aosp-clang.tar.gz"
+            for attempt in 1 2 3 4 5; do
+              echo "Downloading ${URL} (attempt ${attempt}/5)..."
+              rm -rf "$CLANG_DIR" "$TGZ"
+              mkdir -p "$CLANG_DIR"
+              if curl -fL --retry 5 --retry-delay 5 --retry-all-errors --connect-timeout 30 "$URL" -o "$TGZ" && tar -xzf "$TGZ" -C "$CLANG_DIR"; then
+                rm -f "$TGZ"
+                break
+              fi
+              echo "Attempt ${attempt} failed; retrying in $((attempt * 10))s..."
+              sleep $((attempt * 10))
+            done
+            test -x "${CLANG_DIR}/bin/clang"
           fi
           echo "${CLANG_DIR}/bin" >> "$GITHUB_PATH"
           "${CLANG_DIR}/bin/clang" --version | head -n 2
@@ -634,12 +644,30 @@ jobs:
           set -euo pipefail
           CLANG_DIR="${RUNNER_TEMP}/clang"
           if [ ! -x "${CLANG_DIR}/bin/clang" ]; then
-            mkdir -p "$CLANG_DIR"
             URL="https://android.googlesource.com/platform/prebuilts/clang/host/linux-x86/+archive/refs/heads/main-kernel/${CLANG_VERSION}.tar.gz"
-            curl -fLsS "$URL" | tar -xz -C "$CLANG_DIR"
+            TGZ="${RUNNER_TEMP}/aosp-clang.tar.gz"
+            for attempt in 1 2 3 4 5; do
+              echo "Downloading ${URL} (attempt ${attempt}/5)..."
+              rm -rf "$CLANG_DIR" "$TGZ"
+              mkdir -p "$CLANG_DIR"
+              if curl -fL --retry 5 --retry-delay 5 --retry-all-errors --connect-timeout 30 "$URL" -o "$TGZ" && tar -xzf "$TGZ" -C "$CLANG_DIR"; then
+                rm -f "$TGZ"
+                break
+              fi
+              echo "Attempt ${attempt} failed; retrying in $((attempt * 10))s..."
+              sleep $((attempt * 10))
+            done
+            test -x "${CLANG_DIR}/bin/clang"
           fi
           echo "${CLANG_DIR}/bin" >> "$GITHUB_PATH"
           "${CLANG_DIR}/bin/clang" --version | head -n 2
+
+      - name: Save AOSP Clang cache immediately
+        if: steps.cache-clang.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: ${{ runner.temp }}/clang
+          key: aosp-clang-v1-${{ inputs.clang_version || 'clang-r614150' }}
 
       - name: Integrate tiann/KernelSU (Pinned) + SUSFS
         env:
