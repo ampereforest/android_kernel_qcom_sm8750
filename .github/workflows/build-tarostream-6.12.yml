@@ -254,7 +254,13 @@ jobs:
           git clone --depth=1 -b celerity-6.12 https://github.com/Dodge-CLO/android_kernel_oneplus_sm8750-qcom-devicetree.git "$EXT_DIR/dodge-dts"
           git clone --depth=1 -b lineage-24.0 https://github.com/ilertnost/android_kernel_xiaomi_sm8750-modules.git "$EXT_DIR/xiaomi-mods"
           git clone --depth=1 -b lineage-24.0 https://github.com/ilertnost/android_kernel_xiaomi_sm8750-devicetrees.git "$EXT_DIR/xiaomi-dts"
-          git clone --depth=1 -b port-6.12.119 https://github.com/ampereforest/dada-closed-modules.git "$EXT_DIR/dcm"
+          DCM_REV=bbf5878ef3e43b83fe66b8bdc92d756b5f0d7cbd
+          git init -q "$EXT_DIR/dcm"
+          git -C "$EXT_DIR/dcm" fetch --depth=1 https://github.com/ampereforest/dada-closed-modules.git "$DCM_REV"
+          git -C "$EXT_DIR/dcm" checkout -q --detach FETCH_HEAD
+          [ "$(git -C "$EXT_DIR/dcm" rev-parse HEAD)" = "$DCM_REV" ]
+          mkdir -p dist/logs
+          printf '%s\n' "$DCM_REV" > dist/logs/dcm_source_revision.txt
 
           python3 .github/scripts/port_612_overlays.py \
             --dada-drivers "$GITHUB_WORKSPACE/.github/oot/dada_drivers" \
@@ -379,6 +385,16 @@ jobs:
           print(f"Stage 4b dada drivers summary: built={len(manifest['built'])}, reused_4a={len(manifest['reused_from_4a'])}, failed={len(manifest['failed'])}, total_soc_ko={len(list(dist_soc.glob('*.ko')))}", flush=True)
           PY
 
+          # Add genuine MCA MODVERSIONS records to the three retained 4a consumers.
+          python3 .github/scripts/build_dodge_soc_612.py --relink-after-mca \
+            --dodge-qcom "$EXT_DIR/dodge-qcom" \
+            --kbuild-out "$GITHUB_WORKSPACE/out_gki" \
+            --ksrc "$GITHUB_WORKSPACE" \
+            --out-dir "$GITHUB_WORKSPACE/dist/soc_modules" \
+            --out-autoconf "$EXT_DIR/soc_autoconf.h" \
+            --out-symvers "$GITHUB_WORKSPACE/dist/logs/stage4a_soc_all.symvers" \
+            --log-dir "$GITHUB_WORKSPACE/dist/logs"
+
       - name: Stage 5 — Build Dodge QCOM OOT Techpacks, Xiaomi OOT, DCM (port-6.12.119) & dada DTS
         run: |
           set -euo pipefail
@@ -442,7 +458,6 @@ jobs:
               ("qcom_camera", xm / "qcom/opensource/camera-kernel", ["CONFIG_ARCH_SUN=y", f"CAMERA_KERNEL_ROOT={xm}/qcom/opensource/camera-kernel", f"KERNEL_ROOT={ksrc}"]),
               ("qcom_audio", dm / "audio-kernel", ["CONFIG_ARCH_SUN=y", "MODNAME=audio_dlkm", f"KERNEL_SRC={ksrc}", f"AUDIO_ROOT={dm}/audio-kernel"]),
               ("xiaomi_cs35l43", dm / "audio-kernel/asoc/codecs/cs35l43", ["CONFIG_ARCH_SUN=y", "CONFIG_SND_SOC_CS35L43=m", f"AUDIO_ROOT={dm}/audio-kernel", f"INCS=-include {dm}/audio-kernel/config/sunautoconf.h -I{dm}/audio-kernel/include"]),
-              ("qcom_bt", dm / "bt-kernel", ["CONFIG_ARCH_SUN=y", f"BT_ROOT={dm}/bt-kernel"]),
               ("qcom_rmnet_mem", dm / "datarmnet-ext/mem", ["CONFIG_ARCH_SUN=y"]),
               ("qcom_dataipa", dm / "dataipa", ["CONFIG_ARCH_SUN=y"]),
               ("qcom_datarmnet", dm / "datarmnet/core", ["CONFIG_ARCH_SUN=y", f"RMNET_CORE_PATH={dm}/datarmnet/core"]),
@@ -462,6 +477,8 @@ jobs:
                   "CONFIG_CNSS_PLAT_IPC_QMI_SVC=m", "CONFIG_FEATURE_SMEM_MAILBOX=y",
                   f"WLAN_PLATFORM_ROOT={dm}/wlan/platform",
               ]),
+              # btpower imports cnss_utils_fmd_status from the WLAN platform symvers.
+              ("qcom_bt", dm / "bt-kernel", ["CONFIG_ARCH_SUN=y", f"BT_ROOT={dm}/bt-kernel"]),
               ("qcom_wlan", dm / "wlan/qcacld-3.0", [
                   "CONFIG_ARCH_SUN=y", "CONFIG_CNSS_OUT_OF_TREE=y", "CONFIG_QCA_CLD_WLAN=m",
                   "MODNAME=qca_cld3_peach_v2", "CONFIG_QCA_CLD_WLAN_PROFILE=sun_gki_peach-v2",
@@ -533,6 +550,8 @@ jobs:
             --extra-inc "$EXT_DIR/dodge-qcom/drivers/power/supply/mca/include" \
             --extra-inc "$EXT_DIR/dcm/ported/miev" \
             "${SYM_ARGS[@]}" || true
+
+          python3 .github/scripts/verify_612_late_modversions.py "$GITHUB_WORKSPACE/dist"
 
           DTS_INC=(
             -I"$EXT_DIR/dodge-dts/qcom"
