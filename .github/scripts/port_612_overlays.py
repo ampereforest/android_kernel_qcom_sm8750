@@ -306,7 +306,10 @@ static ssize_t mi_custom_vmax_ctrl_store(const struct class *c,
 
 	if (kstrtou32(buf, 0, &val))
 		return -EINVAL;
-	chip->config.vmax_mv = min_t(u32, val, 10000);
+	val = min_t(u32, val, 8200);
+	chip->config.fifo_vmax_mv = val;
+	if (chip->custom_effect)
+		chip->custom_effect->vmax_mv = val;
 	return count;
 }
 
@@ -316,7 +319,7 @@ static ssize_t mi_custom_vmax_ctrl_show(const struct class *c,
 	struct haptics_chip *chip = container_of(c,
 			struct haptics_chip, hap_class);
 
-	return scnprintf(buf, PAGE_SIZE, "%u\n", chip->config.vmax_mv);
+	return scnprintf(buf, PAGE_SIZE, "%u\n", chip->config.fifo_vmax_mv);
 }
 static CLASS_ATTR_RW(mi_custom_vmax_ctrl);
 
@@ -385,10 +388,97 @@ static ssize_t mi_f0_check_show(const struct class *c,
 }
 static CLASS_ATTR_RO(mi_f0_check);
 """
-    # Avoid referencing nonexistent drv_wf_slew_rate_max_mv
+    # Avoid referencing nonexistent drv_wf_slew_rate_max_mv and cap vmax_mv safely
     mi_attrs_code = mi_attrs_code.replace(
         "if (val > chip->config.drv_wf_slew_rate_max_mv && chip->config.vmax_mv)\n\t\tval = min(val, chip->config.vmax_mv);",
-        "val = min_t(u32, val, 10000);"
+        "val = min_t(u32, val, 8200);"
+    )
+
+    # 2b. Fix Xiaomi 15 (dada) LRA hardware calibration & remove Dodge-CLO 9.5V / 80Hz / dev_err hazards:
+    # (a) Read Xiaomi DT qcom,custom_vmax_mv (8200 mV) into fifo_vmax_mv instead of OnePlus 13 9500 mV default
+    old_fifo_dt = (
+        '\trc = of_property_read_u32(node, "qcom,fifo-vmax-mv", &config->fifo_vmax_mv);\n'
+        '\tif (rc || config->fifo_vmax_mv >= MAX_VMAX_MV) {\n'
+        '\t\tconfig->fifo_vmax_mv = DEFAULT_FIFO_VMAX;\n'
+        '\t}'
+    )
+    new_fifo_dt = (
+        '\trc = of_property_read_u32(node, "qcom,fifo-vmax-mv", &config->fifo_vmax_mv);\n'
+        '\tif (rc)\n'
+        '\t\trc = of_property_read_u32(node, "qcom,custom_vmax_mv", &config->fifo_vmax_mv);\n'
+        '\tif (rc || config->fifo_vmax_mv >= MAX_VMAX_MV) {\n'
+        '\t\tconfig->fifo_vmax_mv = 8200;\n'
+        '\t}'
+    )
+    assert old_fifo_dt in t, "qcom,fifo-vmax-mv DT anchor not found in qcom-hv-haptics.c"
+    t = t.replace(old_fifo_dt, new_fifo_dt, 1)
+
+    # (b) Enforce Xiaomi 15 8200 mV hardware ceiling in fifo_vmax_store
+    old_fifo_store = (
+        '\tif (val) {\n'
+        '\t\tchip->config.fifo_vmax_mv = val;\n'
+        '\t\tchip->custom_effect->vmax_mv = val;\n'
+        '\t}'
+    )
+    new_fifo_store = (
+        '\tif (val) {\n'
+        '\t\tval = min_t(int, val, 8200);\n'
+        '\t\tchip->config.fifo_vmax_mv = val;\n'
+        '\t\tif (chip->custom_effect)\n'
+        '\t\t\tchip->custom_effect->vmax_mv = val;\n'
+        '\t}'
+    )
+    if old_fifo_store in t:
+        t = t.replace(old_fifo_store, new_fifo_store, 1)
+
+    # (c) Always reset out-of-range SDAM cl_t_lra_us (80.5 Hz garbage!) back to DT t_lra_us (5882 us = 170 Hz)
+    old_cl_guard = (
+        '#ifndef OPLUS_FEATURE_CHG_BASIC\n'
+        '\t\tconfig->cl_t_lra_us = config->t_lra_us;\n'
+        '\t\tchip->config.rc_clk_cal_count = 0;\n'
+        '#endif'
+    )
+    new_cl_guard = (
+        '\t\tconfig->cl_t_lra_us = config->t_lra_us;\n'
+        '\t\tchip->config.rc_clk_cal_count = 0;'
+    )
+    assert old_cl_guard in t, "CL_TLRA_ERROR_RANGE_PCT guard anchor not found in qcom-hv-haptics.c"
+    t = t.replace(old_cl_guard, new_cl_guard, 1)
+
+    # (d) Report calibrated or DT F0 cleanly in lra_frequency_hz_show without dev_err spam
+    old_lra_freq = (
+        '\tif (chip->cal_data.cl_t_lra_us != 0) {\n'
+        '\t\tcl_f_lra = USEC_PER_SEC / chip->cal_data.cl_t_lra_us;\n'
+        '\t} else {\n'
+        '\t\tcl_f_lra = 0;\n'
+        '\t}\n'
+        '\tdev_err(chip->dev, "lra_frequency_hz read : %d,chip->cal_data.cl_t_lra_us:%d\\n",\n'
+        '\t\t\t\tcl_f_lra, chip->cal_data.cl_t_lra_us);'
+    )
+    new_lra_freq = (
+        '\tif (chip->cal_data.cl_t_lra_us != 0) {\n'
+        '\t\tcl_f_lra = USEC_PER_SEC / chip->cal_data.cl_t_lra_us;\n'
+        '\t} else if (chip->config.cl_t_lra_us != 0) {\n'
+        '\t\tcl_f_lra = USEC_PER_SEC / chip->config.cl_t_lra_us;\n'
+        '\t} else if (chip->config.t_lra_us != 0) {\n'
+        '\t\tcl_f_lra = USEC_PER_SEC / chip->config.t_lra_us;\n'
+        '\t} else {\n'
+        '\t\tcl_f_lra = 0;\n'
+        '\t}\n'
+        '\tdev_dbg(chip->dev, "lra_frequency_hz read : %d,chip->cal_data.cl_t_lra_us:%d\\n",\n'
+        '\t\t\t\tcl_f_lra, chip->cal_data.cl_t_lra_us);'
+    )
+    if old_lra_freq in t:
+        t = t.replace(old_lra_freq, new_lra_freq, 1)
+
+    # (e) Downgrade per-keystroke hot-path dev_err spam to dev_dbg (zero kmsg/logd churn)
+    t = t.replace(
+        'dev_err(chip->dev, "haptics_enable_play, 0xf209=0x%x\\n", val);',
+        'dev_dbg(chip->dev, "haptics_enable_play, 0xf209=0x%x\\n", val);',
+    )
+    t = t.replace(
+        'dev_err(chip->dev, "custom data %d length %d with play-rate %d Hz,magnitude=0x%x\\n",',
+        'dev_dbg(chip->dev, "custom data %d length %d with play-rate %d Hz,magnitude=0x%x\\n",',
     )
 
     has_lra_cal = "lra_calibration_store" in t
