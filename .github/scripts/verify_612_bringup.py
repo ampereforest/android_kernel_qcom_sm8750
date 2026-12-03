@@ -316,6 +316,11 @@ def main():
             if ko.name == "msm_kgsl.ko":
                 nm_kgsl = subprocess.run([args.llvm_nm, str(ko)], capture_output=True, text=True)
                 kgsl_shmem_enabled = "kgsl_register_shmem_callback" in nm_kgsl.stdout
+            elif ko.name == "machine_dlkm.ko":
+                mach_raw = ko.read_bytes()
+                for req_tok in (b"cs35l43.0-0040", b"cs35l43.0-0042", b"cs35l43-rx-0040", b"cs35l43-rx-0042", b"smartpa_type"):
+                    if req_tok not in mach_raw:
+                        errors.append(f"machine_dlkm.ko missing Xiaomi dada CS35L43 token: {req_tok.decode()}")
         if not kgsl_shmem_enabled:
             errors.append("msm_kgsl.ko missing kgsl_register_shmem_callback (CONFIG_QCOM_KGSL_USE_SHMEM not enabled!)")
         for crit in CRITICAL_ZERO_UNDEF_MODS:

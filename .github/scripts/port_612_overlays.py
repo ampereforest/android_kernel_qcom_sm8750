@@ -679,6 +679,112 @@ def overlay_xiaomi_oot(xiaomi_mods: Path, dodge_mods: Path):
             wm_c.write_text(wt)
             print("[overlay] Fixed 6.12 cs_dsp->wmfw_ver & snd_soc_rtd_to_codec in cs35l43/wm_adsp.c")
 
+    # 2b. Bind Xiaomi 15 (dada) dual Cirrus Logic CS35L43 SmartPAs (0-0040 'B', 0-0042 'T')
+    # to Secondary TDM RX (sec_tdm_rx_0) in machine_dlkm (msm_dailink.h) and expose
+    # /sys/kernel/smartpa/smartpa_type = "none\n" in sun.c (matching Xiaomi dada stock).
+    dl_h = dodge_mods / "qcom/opensource/audio-kernel/asoc/msm_dailink.h"
+    if dl_h.exists():
+        dt = dl_h.read_text(errors="replace")
+        old_sec_tdm = (
+            'SND_SOC_DAILINK_DEFS(sec_tdm_rx_0,\n'
+            '\tDAILINK_COMP_ARRAY(COMP_CPU("snd-soc-dummy-dai")),\n'
+            '\tDAILINK_COMP_ARRAY(COMP_CODEC("msm-stub-codec.1", "msm-stub-rx")),\n'
+            '\tDAILINK_COMP_ARRAY(COMP_PLATFORM("snd-soc-dummy")));'
+        )
+        new_sec_tdm = (
+            '/* Xiaomi 15 (dada): bind dual Cirrus Logic CS35L43 SmartPAs (B=0-0040, T=0-0042) */\n'
+            'SND_SOC_DAILINK_DEFS(sec_tdm_rx_0,\n'
+            '\tDAILINK_COMP_ARRAY(COMP_CPU("snd-soc-dummy-dai")),\n'
+            '\tDAILINK_COMP_ARRAY(COMP_CODEC("cs35l43.0-0040", "cs35l43-rx-0040"),\n'
+            '\t\t\t   COMP_CODEC("cs35l43.0-0042", "cs35l43-rx-0042")),\n'
+            '\tDAILINK_COMP_ARRAY(COMP_PLATFORM("snd-soc-dummy")));'
+        )
+        if "cs35l43.0-0040" not in dt:
+            if old_sec_tdm not in dt:
+                raise RuntimeError("Failed to find sec_tdm_rx_0 stub definition in audio-kernel/asoc/msm_dailink.h")
+            dt = dt.replace(old_sec_tdm, new_sec_tdm, 1)
+            dl_h.write_text(dt)
+            print("[overlay] Bound Xiaomi dada dual CS35L43 SmartPAs (0-0040, 0-0042) to sec_tdm_rx_0 in msm_dailink.h")
+
+    sun_c = dodge_mods / "qcom/opensource/audio-kernel/asoc/sun.c"
+    if sun_c.exists():
+        st = sun_c.read_text(errors="replace")
+        old_init = (
+            'static int __init msm_asoc_machine_init(void)\n'
+            '{\n'
+            '\tsnd_card_sysfs_init();\n'
+            '\treturn platform_driver_register(&sun_asoc_machine_driver);\n'
+            '}\n'
+            'module_init(msm_asoc_machine_init);\n'
+            '\n'
+            'static void __exit msm_asoc_machine_exit(void)\n'
+            '{\n'
+            '\tplatform_driver_unregister(&sun_asoc_machine_driver);\n'
+            '}\n'
+            'module_exit(msm_asoc_machine_exit);'
+        )
+        new_init = (
+            '/* Xiaomi dada audio HAL reads /sys/kernel/smartpa/smartpa_type ("none" for CS35L43) */\n'
+            'static struct kobject *smartpa_kobj;\n'
+            '\n'
+            'static ssize_t smartpa_type_show(struct kobject *kobj,\n'
+            '\t\t\t\t struct kobj_attribute *attr, char *buf)\n'
+            '{\n'
+            '\treturn sysfs_emit(buf, "none\\n");\n'
+            '}\n'
+            '\n'
+            'static struct kobj_attribute smartpa_type_attr = __ATTR_RO(smartpa_type);\n'
+            '\n'
+            'static int smartpa_sysfs_init(void)\n'
+            '{\n'
+            '\tint ret;\n'
+            '\n'
+            '\tsmartpa_kobj = kobject_create_and_add("smartpa", kernel_kobj);\n'
+            '\tif (!smartpa_kobj)\n'
+            '\t\treturn -ENOMEM;\n'
+            '\n'
+            '\tret = sysfs_create_file(smartpa_kobj, &smartpa_type_attr.attr);\n'
+            '\tif (ret) {\n'
+            '\t\tkobject_put(smartpa_kobj);\n'
+            '\t\tsmartpa_kobj = NULL;\n'
+            '\t}\n'
+            '\treturn ret;\n'
+            '}\n'
+            '\n'
+            'static void smartpa_sysfs_deinit(void)\n'
+            '{\n'
+            '\tkobject_put(smartpa_kobj);\n'
+            '}\n'
+            '\n'
+            'static int __init msm_asoc_machine_init(void)\n'
+            '{\n'
+            '\tint ret;\n'
+            '\n'
+            '\tsnd_card_sysfs_init();\n'
+            '\tret = smartpa_sysfs_init();\n'
+            '\tif (ret)\n'
+            '\t\tpr_err("%s: failed to create smartpa sysfs: %d\\n", __func__, ret);\n'
+            '\tret = platform_driver_register(&sun_asoc_machine_driver);\n'
+            '\tif (ret)\n'
+            '\t\tsmartpa_sysfs_deinit();\n'
+            '\treturn ret;\n'
+            '}\n'
+            'module_init(msm_asoc_machine_init);\n'
+            '\n'
+            'static void __exit msm_asoc_machine_exit(void)\n'
+            '{\n'
+            '\tplatform_driver_unregister(&sun_asoc_machine_driver);\n'
+            '\tsmartpa_sysfs_deinit();\n'
+            '}\n'
+            'module_exit(msm_asoc_machine_exit);'
+        )
+        if "smartpa_sysfs_init" not in st:
+            if old_init not in st:
+                raise RuntimeError("Failed to find msm_asoc_machine_init in audio-kernel/asoc/sun.c")
+            st = st.replace(old_init, new_init, 1)
+            sun_c.write_text(st)
+            print("[overlay] Added /sys/kernel/smartpa/smartpa_type sysfs node to audio-kernel/asoc/sun.c")
+
     codecs_kb = dodge_mods / "qcom/opensource/audio-kernel/asoc/codecs/Kbuild"
     if codecs_kb.exists():
         ck = codecs_kb.read_text(errors="replace")
