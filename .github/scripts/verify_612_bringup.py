@@ -53,12 +53,31 @@ REQUIRED_KCONFIGS = [
     ("CONFIG_SLAB_FREELIST_RANDOM", "y"),
     ("CONFIG_SLAB_FREELIST_HARDENED", "y"),
     ("CONFIG_SHUFFLE_PAGE_ALLOCATOR", "y"),
-    ("CONFIG_KSU", "y"),
-    ("CONFIG_KSU_SUSFS", "y"),
-    ("CONFIG_NOMOUNT", "y"),
+    ("CONFIG_ZRAM_MULTI_COMP", "y"),
+    ("CONFIG_ZSTD_COMPRESS", "y"),
+    ("CONFIG_LRU_GEN", "y"),
+    ("CONFIG_LRU_GEN_ENABLED", "y"),
     ("CONFIG_SYSVIPC", "y"),
+    ("CONFIG_POSIX_MQUEUE", "y"),
+    ("CONFIG_IPC_NS", "y"),
+    ("CONFIG_PID_NS", "y"),
     ("CONFIG_USER_NS", "y"),
+    ("CONFIG_MACVLAN", "y"),
+    ("CONFIG_IP_SET", "y"),
 ]
+
+FLAVOR_KCONFIGS = {
+    "bakasu": [
+        ("CONFIG_KSU", "y"),
+        ("CONFIG_KSU_SUSFS", "y"),
+        ("CONFIG_NOMOUNT", "y"),
+    ],
+    "clean-droidspaces": [
+        ("CONFIG_KSU", None),
+        ("CONFIG_KSU_SUSFS", None),
+        ("CONFIG_NOMOUNT", None),
+    ],
+}
 
 # Strict ARM64 FP/NEON/SVE register operand regex (only matches actual register tokens,
 # NEVER hex immediates, symbol names, or objdump comments).
@@ -198,6 +217,7 @@ def main():
     ap.add_argument("--llvm-objdump", default="llvm-objdump")
     ap.add_argument("--llvm-nm", default="llvm-nm")
     ap.add_argument("--llvm-objcopy", default="llvm-objcopy")
+    ap.add_argument("--flavor", choices=["bakasu", "clean-droidspaces"], default="bakasu")
     ap.add_argument("--gki-only", action="store_true", help="Skip OOT ColorOS bridge presence check (for GKI-only variant job)")
     ap.add_argument("--report", required=True, type=Path)
     args = ap.parse_args()
@@ -216,7 +236,7 @@ def main():
     # 2. Kconfig gate
     cfg = parse_config(args.config)
     kcfg_failures = []
-    for key, want in REQUIRED_KCONFIGS:
+    for key, want in REQUIRED_KCONFIGS + FLAVOR_KCONFIGS[args.flavor]:
         got = cfg.get(key)
         if want is None:
             if got is not None and got != "n":

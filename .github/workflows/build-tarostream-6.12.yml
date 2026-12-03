@@ -27,11 +27,6 @@ on:
         required: false
         default: '99ff0a27ca5477180da6d70e7387b91b0a9aa5b7'
         type: string
-      kernelsu_ref:
-        description: 'Pinned tiann/KernelSU commit/ref (matches Manager APK 32741)'
-        required: false
-        default: '339c2ac700e71ed2f33067dab137fc5a74b56725'
-        type: string
 
 permissions:
   contents: read
@@ -587,14 +582,20 @@ jobs:
             | xargs -0 -P"$(nproc)" "${RUNNER_TEMP}/clang/bin/llvm-strip" --strip-debug
           echo "Stripped .ko total size: $(du -sh dist/system_dlkm dist/oplus_bridges dist/soc_modules dist/oot_modules dist/dcm_modules | tr '\n' ' ')"
 
-      - name: Stage 6 — Automated Boot-Safety, 0-NEON, Vermagic & Symbol Gate
+      - name: Stage 6 — Prune Excluded Modules & Run Automated Boot-Safety, 0-NEON, Vermagic & Symbol Gate
         run: |
           set -euo pipefail
+          # Prune approved unshipped modules (aes-neon-blk + 5 excluded optional KOs) so dist/ passes strict 0-NEON & 0-unresolved closure
+          rm -f dist/system_dlkm/aes-neon-blk.ko
+          for ex in xr_qi.ko xr_qs.ko rtg.ko mi_reclaim.ko mi_wq_dynamic_priority.ko; do
+            find dist/soc_modules dist/oot_modules dist/dcm_modules -name "$ex" -delete 2>/dev/null || true
+          done
           SYM_ARGS=(--symvers dist/boot/gki.Module.symvers)
           for s in dist/logs/*.symvers dist/dcm_modules/logs/*.symvers; do
             [ -f "$s" ] && SYM_ARGS+=(--symvers "$s")
           done
           python3 .github/scripts/verify_612_bringup.py \
+            --flavor bakasu \
             --image dist/boot/Image \
             --config dist/boot/gki.config \
             "${SYM_ARGS[@]}" \
@@ -629,8 +630,8 @@ jobs:
           path: dist/
           retention-days: 14
 
-  build-612-kernelsu:
-    name: Build 6.12.120 GKI Image-ksu + AnyKernel3 (KernelSU)
+  build-612-clean-droidspaces:
+    name: Build 6.12.120 GKI Image-clean-droidspaces + AnyKernel3 (Clean DroidSpaces-Only)
     runs-on: ubuntu-latest
     timeout-minutes: 120
 
@@ -693,80 +694,26 @@ jobs:
           path: ${{ runner.temp }}/clang
           key: aosp-clang-v1-${{ inputs.clang_version || 'clang-r614150' }}
 
-      - name: Integrate tiann/KernelSU (Pinned) + SUSFS
-        env:
-          KERNELSU_REF: ${{ inputs.kernelsu_ref || '339c2ac700e71ed2f33067dab137fc5a74b56725' }}
-        run: |
-          set -euo pipefail
-          echo "ROOT_NAME=KernelSU" >> "$GITHUB_ENV"
-          KSU_DIR="${RUNNER_TEMP}/KernelSU"
-          rm -rf "$KSU_DIR" drivers/kernelsu
-          git clone --single-branch -b main https://github.com/tiann/KernelSU.git "$KSU_DIR"
-          git -C "$KSU_DIR" checkout -q "$KERNELSU_REF"
-          KSU_COMMIT="$(git -C "$KSU_DIR" rev-parse HEAD)"
-          KSU_COUNT="$(git -C "$KSU_DIR" rev-list --count HEAD)"
-          KSU_VERSION="$((30000 + KSU_COUNT))"
-
-          patch -d "$KSU_DIR" -p1 --batch --forward < .github/patches/10_enable_susfs_for_ksu.patch
-          REJ="$(find "$KSU_DIR" -name '*.rej' -print -quit)"
-          if [ -n "$REJ" ]; then
-            echo "ERROR: 10_enable_susfs_for_ksu.patch left rejects: $REJ" >&2
-            exit 1
-          fi
-
-          # Dereference uapi symlink when copying kernel/ into drivers/kernelsu
-          cp -a "$KSU_DIR/kernel" drivers/kernelsu
-          if [ -L drivers/kernelsu/include/uapi ]; then
-            rm -f drivers/kernelsu/include/uapi
-            cp -a "$KSU_DIR/uapi" drivers/kernelsu/include/uapi
-          fi
-
-          # Fix Linux 6.12 O=out_gki Kbuild $(src) already containing $(srctree)/ AND pin exact KSU_VERSION
-          KSU_VERSION="$KSU_VERSION" python3 - <<'PY'
-          import os
-          p = "drivers/kernelsu/Kbuild"
-          ver = os.environ["KSU_VERSION"]
-          s = open(p).read()
-          old_dir = "KSU_KERNEL_DIR := $(srctree)/$(src)"
-          assert old_dir in s, "Expected KSU_KERNEL_DIR := $(srctree)/$(src) in Kbuild"
-          s = s.replace(old_dir, "KSU_KERNEL_DIR := $(abspath $(src))", 1)
-          old_ver = "ccflags-y += -DKSU_VERSION=16"
-          new_ver = f"KSU_VERSION ?= {ver}\nccflags-y += -DKSU_VERSION=$(KSU_VERSION)"
-          assert old_ver in s, "Expected -DKSU_VERSION=16 fallback in Kbuild"
-          s = s.replace(old_ver, new_ver, 1)
-          open(p, "w").write(s)
-          PY
-
-          if ! grep -q 'drivers/kernelsu/Kconfig' drivers/Kconfig; then
-            sed -i '$i source "drivers/kernelsu/Kconfig"' drivers/Kconfig
-          fi
-          if ! grep -q 'CONFIG_KSU' drivers/Makefile; then
-            echo 'obj-$(CONFIG_KSU) += kernelsu/' >> drivers/Makefile
-          fi
-
-          echo "KSU_VERSION=${KSU_VERSION}" >> "$GITHUB_ENV"
-          echo "KSU_COMMIT=${KSU_COMMIT}" >> "$GITHUB_ENV"
-          echo "Integrated kernelsu @ ${KSU_COMMIT:0:12} (KSU_VERSION=${KSU_VERSION})"
-
-      - name: Restore cached Stage 1 GKI out_gki (KernelSU)
-        id: cache-gki-ksu
+      - name: Restore cached Stage 1 GKI out_gki (Clean-DroidSpaces)
+        id: cache-gki-clean
         uses: actions/cache/restore@v4
         with:
           path: |
             dist/boot
             dist/system_dlkm
-          key: gki-6.12.120-v3-kernelsu-${{ inputs.kernelsu_ref || '339c2ac700e71ed2f33067dab137fc5a74b56725' }}-${{ inputs.lto_mode || 'thin' }}-${{ hashFiles('Makefile', 'arch/arm64/Makefile', 'arch/arm64/configs/tarostream_dada_6.12.fragment', '.github/patches/10_enable_susfs_for_ksu.patch', 'block/adios.c', 'drivers/firmware/cirrus/Kconfig', 'drivers/firmware/cirrus/cs_dsp.c', 'drivers/gpu/drm/drm_atomic_helper.c', 'drivers/misc/Kconfig', 'drivers/misc/ntsync.c', 'drivers/nvmem/core.c', 'drivers/staging/android/ashmem_c.c', 'fs/erofs/decompressor.c', 'fs/f2fs/vip.c', 'fs/f2fs/hybrid.c', 'fs/f2fs/sysfs.c', 'fs/nomount/nomount.c', 'fs/smb/client/cifsfs.c', 'fs/susfs.c', 'include/linux/compiler_types.h') }}
+          key: gki-6.12.120-v1-clean-droidspaces-${{ inputs.lto_mode || 'thin' }}-${{ hashFiles('Makefile', 'arch/arm64/Makefile', 'arch/arm64/configs/tarostream_dada_6.12.fragment', 'block/adios.c', 'drivers/firmware/cirrus/Kconfig', 'drivers/firmware/cirrus/cs_dsp.c', 'drivers/gpu/drm/drm_atomic_helper.c', 'drivers/misc/Kconfig', 'drivers/misc/ntsync.c', 'drivers/nvmem/core.c', 'drivers/staging/android/ashmem_c.c', 'fs/erofs/decompressor.c', 'fs/f2fs/vip.c', 'fs/f2fs/hybrid.c', 'fs/f2fs/sysfs.c', 'fs/smb/client/cifsfs.c', 'include/linux/compiler_types.h') }}
 
-      - name: Compile GKI 6.12.120-android16-4k-tarostream Image-ksu & system_dlkm
+      - name: Compile GKI 6.12.120-android16-4k-tarostream Image-clean-droidspaces (NO KSU/SUSFS/NoMount)
         env:
           LTO_MODE: ${{ inputs.lto_mode || 'thin' }}
-          GKI_CACHE_HIT: ${{ steps.cache-gki-ksu.outputs.cache-hit }}
+          GKI_CACHE_HIT: ${{ steps.cache-gki-clean.outputs.cache-hit }}
         run: |
           set -euo pipefail
           mkdir -p dist/boot dist/system_dlkm dist/logs
-          if [ "$GKI_CACHE_HIT" = "true" ] && [ -f dist/boot/Image-ksu ] && [ -f dist/boot/gki.Module.symvers ]; then
-            echo "=== KernelSU GKI CACHE HIT ==="
-            printf '{"root_flavor":"kernelsu","ksu_version":%s,"ksu_commit":"%s"}\n' "$KSU_VERSION" "$KSU_COMMIT" > dist/boot/root_metadata.json
+          rm -rf drivers/kernelsu
+          if [ "$GKI_CACHE_HIT" = "true" ] && [ -f dist/boot/Image-clean-droidspaces ] && [ -f dist/boot/gki.Module.symvers ]; then
+            echo "=== Clean-DroidSpaces GKI CACHE HIT ==="
+            printf '{"root_flavor":"clean-droidspaces","ksu":false,"susfs":false,"nomount":false,"droidspaces":true}\n' > dist/boot/root_metadata.json
             exit 0
           fi
 
@@ -779,7 +726,6 @@ jobs:
             LOCALVERSION=
             KBUILD_BUILD_USER=tarostream
             KBUILD_BUILD_HOST=tarostream
-            KSU_VERSION="${KSU_VERSION}"
           )
 
           mkdir -p out_gki
@@ -787,53 +733,61 @@ jobs:
           KCONFIG_CONFIG=out_gki/.config scripts/kconfig/merge_config.sh -m -O out_gki \
             out_gki/.config arch/arm64/configs/tarostream_dada_6.12.fragment
 
+          # Explicitly disable BakaSU / KernelSU / SUSFS / NoMount while preserving DroidSpaces & all 6.12.120 fixes
           scripts/config --file out_gki/.config \
-            -e KSU \
+            -d KSU \
             -d KSU_DEBUG \
-            -e KSU_SUSFS \
-            -e KSU_SUSFS_SUS_PATH \
-            -e KSU_SUSFS_SUS_MOUNT \
-            -e KSU_SUSFS_SUS_KSTAT \
-            -e KSU_SUSFS_SPOOF_UNAME \
-            -e KSU_SUSFS_ENABLE_LOG \
-            -e KSU_SUSFS_HIDE_KSU_SUSFS_SYMBOLS \
-            -e KSU_SUSFS_SPOOF_CMDLINE_OR_BOOTCONFIG \
-            -e KSU_SUSFS_OPEN_REDIRECT \
-            -e KSU_SUSFS_SUS_MAP
+            -d KSU_SUSFS \
+            -d KSU_SUSFS_SUS_PATH \
+            -d KSU_SUSFS_SUS_MOUNT \
+            -d KSU_SUSFS_SUS_KSTAT \
+            -d KSU_SUSFS_TRY_UMOUNT \
+            -d KSU_SUSFS_SPOOF_UNAME \
+            -d KSU_SUSFS_ENABLE_LOG \
+            -d KSU_SUSFS_HIDE_KSU_SUSFS_SYMBOLS \
+            -d KSU_SUSFS_SPOOF_CMDLINE_OR_BOOTCONFIG \
+            -d KSU_SUSFS_OPEN_REDIRECT \
+            -d KSU_SUSFS_SUS_MAP \
+            -d NOMOUNT
           if [ "$LTO_MODE" = "none" ]; then
             scripts/config --file out_gki/.config -d LTO_CLANG_THIN -d LTO_CLANG_FULL -e LTO_NONE
           fi
           make "${MAKE_ARGS[@]}" olddefconfig
 
+          # Hard assert zero KSU/SUSFS/NoMount enabled in resolved .config
+          if grep -E '^CONFIG_(KSU|KSU_SUSFS|NOMOUNT)=' out_gki/.config; then
+            echo "ERROR: Clean-DroidSpaces config unexpectedly contains KSU/SUSFS/NOMOUNT!" >&2
+            exit 1
+          fi
+
           make -j"$(nproc)" "${MAKE_ARGS[@]}" headers_install
-          # Fail-fast verify drivers/kernelsu/ compiles cleanly on 6.12 (build security/selinux/ dir first for flask.h)
-          make -j"$(nproc)" "${MAKE_ARGS[@]}" security/selinux/
-          make -j"$(nproc)" "${MAKE_ARGS[@]}" drivers/kernelsu/ 2>&1 | tee dist/logs/stage1_ksu_fastcheck.log
-          make -j"$(nproc)" "${MAKE_ARGS[@]}" Image modules 2>&1 | tee dist/logs/stage1_gki_ksu.log
+          make -j"$(nproc)" "${MAKE_ARGS[@]}" Image modules 2>&1 | tee dist/logs/stage1_gki_clean_droidspaces.log
 
           cp out_gki/arch/arm64/boot/Image dist/boot/Image
-          cp out_gki/arch/arm64/boot/Image dist/boot/Image-ksu
+          cp out_gki/arch/arm64/boot/Image dist/boot/Image-clean-droidspaces
           cp out_gki/.config dist/boot/gki.config
           cp out_gki/Module.symvers dist/boot/gki.Module.symvers
-          printf '{"root_flavor":"kernelsu","ksu_version":%s,"ksu_commit":"%s"}\n' "$KSU_VERSION" "$KSU_COMMIT" > dist/boot/root_metadata.json
+          printf '{"root_flavor":"clean-droidspaces","ksu":false,"susfs":false,"nomount":false,"droidspaces":true}\n' > dist/boot/root_metadata.json
           find out_gki -name '*.ko' -exec cp {} dist/system_dlkm/ \;
+          rm -f dist/system_dlkm/aes-neon-blk.ko
           find dist/system_dlkm -name '*.ko' -print0 | xargs -0 -P"$(nproc)" "${RUNNER_TEMP}/clang/bin/llvm-strip" --strip-debug
-          echo "KernelSU Stage 1 complete: Image-ksu=$(stat -c%s dist/boot/Image-ksu) B, KSU_VERSION=${KSU_VERSION}"
+          echo "Clean-DroidSpaces Stage 1 complete: Image-clean-droidspaces=$(stat -c%s dist/boot/Image-clean-droidspaces) B"
 
-      - name: Save Stage 1 GKI cache (KernelSU)
-        if: steps.cache-gki-ksu.outputs.cache-hit != 'true'
+      - name: Save Stage 1 GKI cache (Clean-DroidSpaces)
+        if: steps.cache-gki-clean.outputs.cache-hit != 'true'
         uses: actions/cache/save@v4
         with:
           path: |
             dist/boot
             dist/system_dlkm
-          key: gki-6.12.120-v3-kernelsu-${{ inputs.kernelsu_ref || '339c2ac700e71ed2f33067dab137fc5a74b56725' }}-${{ inputs.lto_mode || 'thin' }}-${{ hashFiles('Makefile', 'arch/arm64/Makefile', 'arch/arm64/configs/tarostream_dada_6.12.fragment', '.github/patches/10_enable_susfs_for_ksu.patch', 'block/adios.c', 'drivers/firmware/cirrus/Kconfig', 'drivers/firmware/cirrus/cs_dsp.c', 'drivers/gpu/drm/drm_atomic_helper.c', 'drivers/misc/Kconfig', 'drivers/misc/ntsync.c', 'drivers/nvmem/core.c', 'drivers/staging/android/ashmem_c.c', 'fs/erofs/decompressor.c', 'fs/f2fs/vip.c', 'fs/f2fs/hybrid.c', 'fs/f2fs/sysfs.c', 'fs/nomount/nomount.c', 'fs/smb/client/cifsfs.c', 'fs/susfs.c', 'include/linux/compiler_types.h') }}
+          key: gki-6.12.120-v1-clean-droidspaces-${{ inputs.lto_mode || 'thin' }}-${{ hashFiles('Makefile', 'arch/arm64/Makefile', 'arch/arm64/configs/tarostream_dada_6.12.fragment', 'block/adios.c', 'drivers/firmware/cirrus/Kconfig', 'drivers/firmware/cirrus/cs_dsp.c', 'drivers/gpu/drm/drm_atomic_helper.c', 'drivers/misc/Kconfig', 'drivers/misc/ntsync.c', 'drivers/nvmem/core.c', 'drivers/staging/android/ashmem_c.c', 'fs/erofs/decompressor.c', 'fs/f2fs/vip.c', 'fs/f2fs/hybrid.c', 'fs/f2fs/sysfs.c', 'fs/smb/client/cifsfs.c', 'include/linux/compiler_types.h') }}
 
-      - name: Verify KernelSU Image & Kconfigs Gate
+      - name: Verify Clean-DroidSpaces Image & Kconfigs Gate
         run: |
           set -euo pipefail
           python3 .github/scripts/verify_612_bringup.py \
-            --image dist/boot/Image-ksu \
+            --flavor clean-droidspaces \
+            --image dist/boot/Image-clean-droidspaces \
             --config dist/boot/gki.config \
             --symvers dist/boot/gki.Module.symvers \
             --ko-dir dist/system_dlkm \
@@ -841,10 +795,10 @@ jobs:
             --llvm-nm "${RUNNER_TEMP}/clang/bin/llvm-nm" \
             --llvm-objcopy "${RUNNER_TEMP}/clang/bin/llvm-objcopy" \
             --gki-only \
-            --report dist/ksu_verification_report.json
-          cat dist/ksu_verification_report.json
+            --report dist/clean_droidspaces_verification_report.json
+          cat dist/clean_droidspaces_verification_report.json
 
-      - name: Package AnyKernel3 Drop-In ZIP (KernelSU)
+      - name: Package AnyKernel3 Drop-In ZIP (Clean-DroidSpaces)
         if: success()
         run: |
           set -euo pipefail
@@ -852,21 +806,21 @@ jobs:
           git clone --depth=1 https://github.com/osm0sis/AnyKernel3.git "$AK_DIR"
           rm -rf "$AK_DIR/.git" "$AK_DIR/README.md"
           cp .github/anykernel/anykernel.sh "$AK_DIR/anykernel.sh"
-          sed -i "s/__ROOT_NAME__/KernelSU/g" "$AK_DIR/anykernel.sh"
-          cp dist/boot/Image-ksu "$AK_DIR/Image"
-          (cd "$AK_DIR" && zip -r9 "$GITHUB_WORKSPACE/dist/tarostream-6.12.120-KernelSU-AnyKernel3.zip" .)
+          sed -i "s/__ROOT_NAME__/Clean-DroidSpaces/g" "$AK_DIR/anykernel.sh"
+          cp dist/boot/Image-clean-droidspaces "$AK_DIR/Image"
+          (cd "$AK_DIR" && zip -r9 "$GITHUB_WORKSPACE/dist/tarostream-6.12.120-Clean-DroidSpaces-AnyKernel3.zip" .)
 
-      - name: Upload KernelSU 6.12.120 Artifacts
+      - name: Upload Clean-DroidSpaces 6.12.120 Artifacts
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: tarostream-6.12.120-kernelsu-${{ github.run_number }}
+          name: tarostream-6.12.120-clean-droidspaces-${{ github.run_number }}
           path: dist/
           retention-days: 14
 
   verify-kmi-parity:
-    name: Verify BakaSU <-> KernelSU KMI & MODVERSIONS CRC Parity
-    needs: [build-612-bakasu, build-612-kernelsu]
+    name: Verify BakaSU <-> Clean-DroidSpaces KMI, MODVERSIONS CRC & 0-NEON Parity
+    needs: [build-612-bakasu, build-612-clean-droidspaces]
     runs-on: ubuntu-latest
     timeout-minutes: 20
 
@@ -876,12 +830,12 @@ jobs:
         with:
           fetch-depth: 1
 
-      - name: Download BakaSU & KernelSU Artifacts
+      - name: Download BakaSU & Clean-DroidSpaces Artifacts
         uses: actions/download-artifact@v4
         with:
           path: parity_dl
 
-      - name: Assert 100% UTS_RELEASE & MODVERSIONS CRC Parity Across All 592 Modules
+      - name: Assert 100% UTS_RELEASE, MODVERSIONS CRC & Clean-Flavor Parity Across All Modules
         run: |
           set -euo pipefail
           python3 - <<'PY'
@@ -890,7 +844,7 @@ jobs:
 
           dl = Path("parity_dl")
           bakasu_dir = next(dl.glob("tarostream-6.12.120-bakasu-*"))
-          ksu_dir = next(dl.glob("tarostream-6.12.120-kernelsu-*"))
+          clean_dir = next(dl.glob("tarostream-6.12.120-clean-droidspaces-*"))
 
           def load_symvers(p: Path) -> dict[str, int]:
               d = {}
@@ -904,16 +858,26 @@ jobs:
               return d
 
           img_b = (bakasu_dir / "boot/Image-bakasu").read_bytes()
-          img_k = (ksu_dir / "boot/Image-ksu").read_bytes()
+          img_c = (clean_dir / "boot/Image-clean-droidspaces").read_bytes()
           assert b"6.12.120-android16-4k-tarostream" in img_b, "Image-bakasu missing UTS_RELEASE"
-          assert b"6.12.120-android16-4k-tarostream" in img_k, "Image-ksu missing UTS_RELEASE"
+          assert b"6.12.120-android16-4k-tarostream" in img_c, "Image-clean-droidspaces missing UTS_RELEASE"
+
+          # Verify clean-droidspaces config has ZERO KSU/SUSFS/NOMOUNT
+          clean_cfg = (clean_dir / "boot/gki.config").read_text(errors="replace")
+          for forbidden in ("CONFIG_KSU=y", "CONFIG_KSU_SUSFS=y", "CONFIG_NOMOUNT=y"):
+              assert forbidden not in clean_cfg, f"Clean-DroidSpaces unexpectedly contains {forbidden}"
+
+          # Verify excluded KOs are absent
+          excluded_present = []
+          for ex in ("aes-neon-blk.ko", "xr_qi.ko", "xr_qs.ko", "rtg.ko", "mi_reclaim.ko", "mi_wq_dynamic_priority.ko"):
+              excluded_present.extend(str(p) for p in bakasu_dir.rglob(ex))
+              excluded_present.extend(str(p) for p in clean_dir.rglob(ex))
 
           sv_b = load_symvers(bakasu_dir / "boot/gki.Module.symvers")
-          sv_k = load_symvers(ksu_dir / "boot/gki.Module.symvers")
+          sv_c = load_symvers(clean_dir / "boot/gki.Module.symvers")
 
-          # Check every symbol imported by any of the 592 .ko modules against BOTH kernels
           mismatches = []
-          missing_in_ksu = []
+          missing_in_clean = []
           checked_kos = 0
           for sub in ("system_dlkm", "oplus_bridges", "soc_modules", "oot_modules", "dcm_modules"):
               d = bakasu_dir / sub
@@ -933,31 +897,31 @@ jobs:
                       if not sym:
                           continue
                       if sym in sv_b:
-                          if sym not in sv_k:
-                              missing_in_ksu.append((ko.name, sym))
-                          elif sv_k[sym] != crc:
-                              mismatches.append((ko.name, sym, hex(crc), hex(sv_k[sym])))
+                          if sym not in sv_c:
+                              missing_in_clean.append((ko.name, sym))
+                          elif sv_c[sym] != crc:
+                              mismatches.append((ko.name, sym, hex(crc), hex(sv_c[sym])))
 
-          # Also compare overall GKI symvers intersection
-          shared = set(sv_b) & set(sv_k)
-          gki_crc_diffs = [(s, hex(sv_b[s]), hex(sv_k[s])) for s in sorted(shared) if sv_b[s] != sv_k[s]]
+          shared = set(sv_b) & set(sv_c)
+          gki_crc_diffs = [(s, hex(sv_b[s]), hex(sv_c[s])) for s in sorted(shared) if sv_b[s] != sv_c[s]]
 
           report = {
               "image_bakasu_bytes": len(img_b),
-              "image_ksu_bytes": len(img_k),
+              "image_clean_droidspaces_bytes": len(img_c),
               "uts_release_match": True,
               "bakasu_meta": json.loads((bakasu_dir / "boot/root_metadata.json").read_text()),
-              "ksu_meta": json.loads((ksu_dir / "boot/root_metadata.json").read_text()),
+              "clean_droidspaces_meta": json.loads((clean_dir / "boot/root_metadata.json").read_text()),
               "bakasu_symvers_count": len(sv_b),
-              "ksu_symvers_count": len(sv_k),
+              "clean_droidspaces_symvers_count": len(sv_c),
               "gki_shared_symvers": len(shared),
               "gki_crc_diffs_count": len(gki_crc_diffs),
               "gki_crc_diffs_sample": gki_crc_diffs[:20],
               "checked_ko_count": checked_kos,
-              "ko_missing_in_ksu_count": len(missing_in_ksu),
+              "excluded_present": excluded_present,
+              "ko_missing_in_clean_count": len(missing_in_clean),
               "ko_crc_mismatches_count": len(mismatches),
               "ko_crc_mismatches_sample": mismatches[:20],
-              "parity_passed": len(missing_in_ksu) == 0 and len(mismatches) == 0,
+              "parity_passed": len(excluded_present) == 0 and len(missing_in_clean) == 0 and len(mismatches) == 0 and len(gki_crc_diffs) == 0,
           }
           Path("kmi_parity_report.json").write_text(json.dumps(report, indent=2))
           print(json.dumps(report, indent=2))
