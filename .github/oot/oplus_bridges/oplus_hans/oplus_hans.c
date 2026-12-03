@@ -229,7 +229,7 @@ static void hans_save_persistent_uid_info_hash(u32 uid, struct sk_buff *skb)
 	const struct ipv6hdr *ip6h;
 	__be16 tot_len;
 
-	if (!skb || !skb->network_header)
+	if (!skb || !skb_network_header_was_set(skb) || !skb_transport_header_was_set(skb))
 		return;
 
 	iph = ip_hdr(skb);
@@ -295,10 +295,15 @@ static unsigned int hans_nf_ipv4v6_in(void *priv, struct sk_buff *skb,
 	}
 
 	sk = skb_to_full_sk(skb);
-	if (!sk)
+	if (!sk || !sk_fullsock(sk))
 		return NF_ACCEPT;
 
-	kuid = sock_i_uid(sk);
+	/*
+	 * Read sk_uid locklessly on verified full sockets only: never call
+	 * sock_i_uid() in NET_RX softirq (TIME_WAIT inet_timewait_sock lacks
+	 * sk_callback_lock and would permanently deadlock queued_read_lock).
+	 */
+	kuid = READ_ONCE(sk->sk_uid);
 	uid = from_kuid(&init_user_ns, kuid);
 	if (uid < 10000)
 		return NF_ACCEPT;

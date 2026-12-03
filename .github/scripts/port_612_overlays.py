@@ -563,6 +563,33 @@ def overlay_xiaomi_oot(xiaomi_mods: Path, dodge_mods: Path):
                 "void dsi_display_dev_remove(struct platform_device *pdev);",
             )
             dsi_disp_h.write_text(dt)
+        # Remove LineageOS-specific has_ddic_auto_1hz 3-mode filter from msm/dsi/dsi_drm.c
+        # so ALL 11 stock Xiaomi dada o3_42_0d_0a DT timing modes (with unique hskew) are
+        # exposed to ColorOS HWC / overlay.so v6.2 / libNyako_hook_ltpofix.so v9 (120Hz & 60Hz LTPO).
+        dsi_drm_c = xm_disp / "msm/dsi/dsi_drm.c"
+        if dsi_drm_c.exists():
+            drmt = dsi_drm_c.read_text(errors="replace")
+            if "bool has_ddic_auto_1hz = false;" in drmt:
+                repl_pairs = [
+                    (
+                        "#ifdef MI_DISPLAY_MODIFY\n\t{\n\t\tbool has_ddic_auto_1hz = false;",
+                        "#if 0 /* Preserve all 11 stock dada o3_42_0d_0a DT modes for ColorOS HWC & LTPO */\n\t{\n\t\tbool has_ddic_auto_1hz = false;",
+                    ),
+                    (
+                        "#ifdef MI_DISPLAY_MODIFY\n\t\tif (has_ddic_auto_1hz && is_ddic_auto_1hz && had_preferred_120 &&",
+                        "#if 0 /* Preserve stock DT mode_idx==0 preferred mode */\n\t\tif (has_ddic_auto_1hz && is_ddic_auto_1hz && had_preferred_120 &&",
+                    ),
+                    (
+                        "#ifdef MI_DISPLAY_MODIFY\n\t\tadded_count++;\n\t}\n\tif (has_ddic_auto_1hz && added_count > 0)",
+                        "#if 0 /* Preserve full count of all 11 stock DT modes */\n\t\tadded_count++;\n\t}\n\tif (has_ddic_auto_1hz && added_count > 0)",
+                    ),
+                ]
+                for old_s, new_s in repl_pairs:
+                    if old_s not in drmt:
+                        raise RuntimeError(f"Failed to match has_ddic_auto_1hz anchor in dsi_drm.c: {old_s!r}")
+                    drmt = drmt.replace(old_s, new_s, 1)
+                dsi_drm_c.write_text(drmt)
+                print("[overlay] Restored all 11 stock dada o3_42_0d_0a DRM modes in msm/dsi/dsi_drm.c (removed LineageOS 3-mode filter)")
         # Patch msm-lease/msm_lease_drv.c FOP_UNSIGNED_OFFSET
         xm_lease = xm_disp / "msm-lease/msm_lease_drv.c"
         if xm_lease.exists():

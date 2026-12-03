@@ -66,7 +66,7 @@ static void update_ovnet_org_if(u32 org_if, u32 ovnet_if)
 	int free_idx = -1;
 	int i;
 
-	spin_lock(&s_if_lock);
+	spin_lock_bh(&s_if_lock);
 	for (i = 0; i < OVNET_MAX_IF_MAP; i++) {
 		if (!s_if_map[i].ovnet_if) {
 			if (free_idx == -1)
@@ -80,13 +80,13 @@ static void update_ovnet_org_if(u32 org_if, u32 ovnet_if)
 				pr_info("OVNET:ifmap update!!! \n");
 				s_if_map[i].org_if = org_if;
 			}
-			spin_unlock(&s_if_lock);
+			spin_unlock_bh(&s_if_lock);
 			return;
 		}
 		if (s_if_map[i].org_if == org_if) {
 			pr_info("OVNET:ifmap 2 update!!! \n");
 			s_if_map[i].ovnet_if = ovnet_if;
-			spin_unlock(&s_if_lock);
+			spin_unlock_bh(&s_if_lock);
 			return;
 		}
 	}
@@ -98,14 +98,14 @@ static void update_ovnet_org_if(u32 org_if, u32 ovnet_if)
 		s_if_map[free_idx].org_if = org_if;
 		s_map_cnt++;
 	}
-	spin_unlock(&s_if_lock);
+	spin_unlock_bh(&s_if_lock);
 }
 
 static void del_if_map_by_ovnet(u32 ovnet_if)
 {
 	int i;
 
-	spin_lock(&s_if_lock);
+	spin_lock_bh(&s_if_lock);
 	for (i = 0; i < OVNET_MAX_IF_MAP; i++) {
 		if (s_if_map[i].ovnet_if == ovnet_if) {
 			s_if_map[i].ovnet_if = 0;
@@ -114,7 +114,7 @@ static void del_if_map_by_ovnet(u32 ovnet_if)
 			break;
 		}
 	}
-	spin_unlock(&s_if_lock);
+	spin_unlock_bh(&s_if_lock);
 }
 
 static unsigned int ovnet_dev_ingress_hook(void *priv, struct sk_buff *skb,
@@ -137,14 +137,14 @@ static unsigned int ovnet_dev_ingress_hook(void *priv, struct sk_buff *skb,
 	if (!org_ifindex)
 		return NF_ACCEPT;
 
-	spin_lock(&s_if_lock);
+	spin_lock_bh(&s_if_lock);
 	for (i = 0; i < OVNET_MAX_IF_MAP; i++) {
 		if (s_if_map[i].org_if == org_ifindex) {
 			ovnet_ifindex = s_if_map[i].ovnet_if;
 			break;
 		}
 	}
-	spin_unlock(&s_if_lock);
+	spin_unlock_bh(&s_if_lock);
 
 	if (!ovnet_ifindex)
 		return NF_ACCEPT;
@@ -205,6 +205,8 @@ static int ovnet_register_dev(struct net_device *dev, u32 bind_if)
 		pr_info("OVNET:get dev failed!\n");
 		return -1;
 	}
+	dev_hold(bind_dev);
+	rcu_read_unlock();
 
 	pr_info("OVNET:register_dev_ingress enter %s -> %s\n", dev->name, bind_dev->name);
 	memset(&priv->nf_ops, 0, sizeof(priv->nf_ops));
@@ -217,14 +219,12 @@ static int ovnet_register_dev(struct net_device *dev, u32 bind_if)
 	err = nf_register_net_hook(&init_net, &priv->nf_ops);
 	if (err) {
 		pr_info("OVNET:nf_register_net_hook failed! %d \n", err);
-		rcu_read_unlock();
+		dev_put(bind_dev);
 		return err;
 	}
 
 	pr_info("OVNET:nf_register_net_hook succ\n");
-	dev_hold(bind_dev);
 	priv->bind_dev = bind_dev;
-	rcu_read_unlock();
 	return 0;
 }
 
@@ -239,13 +239,11 @@ static void ovnet_unregister_dev(struct net_device *dev)
 	}
 
 	pr_info("OVNET:unregister net hook! %s\n", dev->name);
-	rcu_read_lock();
 	nf_unregister_net_hook(&init_net, &priv->nf_ops);
 	memset(&priv->nf_ops, 0, sizeof(priv->nf_ops));
 	if (priv->bind_dev)
 		dev_put(priv->bind_dev);
 	priv->bind_dev = NULL;
-	rcu_read_unlock();
 }
 
 static int ovnet_init_dev(struct net_device *dev)

@@ -300,7 +300,7 @@ def main():
         "cnss2.ko", "cnss_utils.ko", "cfg80211.ko", "qca_cld3_peach_v2.ko",
         "ipam.ko", "rmnet_core.ko", "rmnet_mem.ko", "smem-mailbox.ko",
         "qcom_wdt_core.ko", "gh_virt_wdt.ko", "mpam.ko", "cpu_mpam.ko", "platform_mpam.ko",
-        "qcom-hv-haptics.ko", "camera.ko",
+        "qcom-hv-haptics.ko", "camera.ko", "minet.ko",
     )
     kgsl_shmem_enabled = False
     if not args.gki_only:
@@ -321,6 +321,10 @@ def main():
                 for req_tok in (b"cs35l43.0-0040", b"cs35l43.0-0042", b"cs35l43-rx-0040", b"cs35l43-rx-0042", b"smartpa_type"):
                     if req_tok not in mach_raw:
                         errors.append(f"machine_dlkm.ko missing Xiaomi dada CS35L43 token: {req_tok.decode()}")
+            elif ko.name == "oplus_hans.ko":
+                nm_hans = subprocess.run([args.llvm_nm, "-u", str(ko)], capture_output=True, text=True)
+                if "sock_i_uid" in nm_hans.stdout:
+                    errors.append("oplus_hans.ko still calls sock_i_uid() (TIME_WAIT sk_callback_lock softirq deadlock hazard!)")
         if not kgsl_shmem_enabled:
             errors.append("msm_kgsl.ko missing kgsl_register_shmem_callback (CONFIG_QCOM_KGSL_USE_SHMEM not enabled!)")
         for crit in CRITICAL_ZERO_UNDEF_MODS:
