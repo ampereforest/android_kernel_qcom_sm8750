@@ -229,7 +229,7 @@ static void hans_save_persistent_uid_info_hash(u32 uid, struct sk_buff *skb)
 	const struct ipv6hdr *ip6h;
 	__be16 tot_len;
 
-	if (!skb || !skb_network_header_was_set(skb) || !skb_transport_header_was_set(skb))
+	if (!skb || !skb->network_header || !skb_transport_header_was_set(skb))
 		return;
 
 	iph = ip_hdr(skb);
