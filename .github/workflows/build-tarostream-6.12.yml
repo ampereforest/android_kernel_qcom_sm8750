@@ -446,6 +446,13 @@ jobs:
               ("qcom_rmnet_mem", dm / "datarmnet-ext/mem", ["CONFIG_ARCH_SUN=y"]),
               ("qcom_dataipa", dm / "dataipa", ["CONFIG_ARCH_SUN=y"]),
               ("qcom_datarmnet", dm / "datarmnet/core", ["CONFIG_ARCH_SUN=y", f"RMNET_CORE_PATH={dm}/datarmnet/core"]),
+              ("qcom_rmnet_aps", dm / "datarmnet-ext/aps", ["CONFIG_ARCH_SUN=y", f"RMNET_CORE_INC_DIR={dm}/datarmnet/core"]),
+              ("qcom_rmnet_offload", dm / "datarmnet-ext/offload", ["CONFIG_ARCH_SUN=y", f"RMNET_CORE_INC_DIR={dm}/datarmnet/core"]),
+              ("qcom_rmnet_perf", dm / "datarmnet-ext/perf", ["CONFIG_ARCH_SUN=y", f"RMNET_CORE_INC_DIR={dm}/datarmnet/core"]),
+              ("qcom_rmnet_perf_tether", dm / "datarmnet-ext/perf_tether", ["CONFIG_ARCH_SUN=y", f"RMNET_CORE_INC_DIR={dm}/datarmnet/core"]),
+              ("qcom_rmnet_sch", dm / "datarmnet-ext/sch", ["CONFIG_ARCH_SUN=y"]),
+              ("qcom_rmnet_shs", dm / "datarmnet-ext/shs", ["CONFIG_ARCH_SUN=y", f"RMNET_CORE_INC_DIR={dm}/datarmnet/core"]),
+              ("qcom_rmnet_wlan", dm / "datarmnet-ext/wlan", ["CONFIG_ARCH_SUN=y", f"RMNET_CORE_INC_DIR={dm}/datarmnet/core"]),
               ("qcom_smem_mailbox", dm / "data-kernel/drivers/smem-mailbox", [f"SMEM_MAILBOX_ROOT={dm}/data-kernel/drivers/smem-mailbox"]),
               ("qcom_wlan_platform", dm / "wlan/platform", [
                   "CONFIG_ARCH_SUN=y", "CONFIG_CNSS_OUT_OF_TREE=y",

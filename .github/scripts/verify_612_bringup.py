@@ -295,7 +295,7 @@ def main():
         "qcom-scm.ko", "si_core_module.ko", "smcinvoke_dlkm.ko",
         "qcom_ice.ko", "ufs-qcom.ko", "ufshcd-crypto-qti.ko", "phy-qcom-ufs-qmp-v4-sun.ko", "dwc3-msm.ko",
         "qcom-reboot-reason.ko", "sched-walt.ko", "msm_memshare.ko", "msm_sharedmem.ko",
-        "sync_fence.ko", "msm_drm.ko", "msm_kgsl.ko", "synaptics_tcm2.ko", "xiaomi_touch.ko",
+        "sync_fence.ko", "msm_drm.ko", "msm_kgsl.ko", "synaptics_tcm2.ko", "xiaomi_touch.ko", "mi_fp.ko",
         "pinctrl_lpi_dlkm.ko", "swr_haptics_dlkm.ko", "machine_dlkm.ko", "cs35l43_dlkm.ko",
         "cnss2.ko", "cnss_utils.ko", "cfg80211.ko", "qca_cld3_peach_v2.ko",
         "ipam.ko", "rmnet_core.ko", "rmnet_mem.ko", "smem-mailbox.ko",
