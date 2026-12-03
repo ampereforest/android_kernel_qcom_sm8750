@@ -825,23 +825,6 @@ def overlay_xiaomi_oot(xiaomi_mods: Path, dodge_mods: Path):
         hdrs = "#include <linux/vmalloc.h>\n#include <linux/spi/spi.h>\n"
         if not t.startswith(hdrs):
             t = hdrs + t
-        # Guard syna_tmd_signal_work & syna_tcm_enable_touch_raw when optional feature macros are unset
-        t = t.replace(
-            "INIT_DELAYED_WORK(&tcm->signal_work, syna_tmd_signal_work);",
-            "#ifdef CONFIG_TOUCH_FACTORY_BUILD\n\tINIT_DELAYED_WORK(&tcm->signal_work, syna_tmd_signal_work);\n#endif",
-        )
-        t = t.replace(
-            "schedule_delayed_work(&tcm_hcd->signal_work, 1 * HZ);",
-            "#ifdef CONFIG_TOUCH_FACTORY_BUILD\n\t\tschedule_delayed_work(&tcm_hcd->signal_work, 1 * HZ);\n#endif",
-        )
-        t = t.replace(
-            "cancel_delayed_work_sync(&tcm->signal_work);",
-            "#ifdef CONFIG_TOUCH_FACTORY_BUILD\n\tcancel_delayed_work_sync(&tcm->signal_work);\n#endif",
-        )
-        t = t.replace(
-            "\tsyna_tcm_enable_touch_raw(0);",
-            "#ifdef CONFIG_TOUCH_FACTORY_BUILD\n\tsyna_tcm_enable_touch_raw(0);\n#endif",
-        )
         syna_xm.write_text(t)
 
 

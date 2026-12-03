@@ -309,8 +309,7 @@ jobs:
               ("ir-spi", dq / "drivers/misc", "obj-m += ir-spi.o\nir-spi-y := xiaomi-ir-spi.o\n"),
               ("xiaomi_wifi_gpio", dq / "drivers/misc", "obj-m += xiaomi_wifi_gpio.o\n"),
               ("gpio-mi-t1", dq / "drivers/gpio", "obj-m += gpio-mi-t1.o\n"),
-              ("mi_fp", dq / "drivers/input/fingerprint/mi_fp",
-               "obj-m += mi_fp.o\nmi_fp-y := fp_driver.o fp_input.o fp_netlink.o fp_platform.o\n"),
+              # mi_fp is built from stock dada byte-equivalent DCM (ported/mi_fp) in Stage 5b
               ("panel_event_notifier", dq / "drivers/soc/qcom", "obj-m += panel_event_notifier.o\n"),
               ("mca", dq / "drivers/power/supply/mca", None),
               ("mi_thermal_interface", dq / "drivers/thermal/qcom",
@@ -461,8 +460,7 @@ jobs:
                   "MODNAME=qca_cld3_peach_v2", "CONFIG_QCA_CLD_WLAN_PROFILE=sun_gki_peach-v2",
                   f"WLAN_ROOT={dm}/wlan/qcacld-3.0",
               ]),
-              ("xiaomi_touch", xm / "xiaomi/touch-driver/xiaomi", [f"TOUCHFEATURE_ROOT={xm}/xiaomi/touch-driver", f"KCFLAGS={inc_flags} -DTOUCH_FOD_SUPPORT=1 -DTOUCH_THP_SUPPORT=1"]),
-              ("synaptics_tcm2", xm / "xiaomi/touch-driver/o2", [f"TOUCHFEATURE_ROOT={xm}/xiaomi/touch-driver", "CONFIG_TOUCH_XIAOMI_TOUCHFEATURE=y", f"KCFLAGS={inc_flags} -DCONFIG_TOUCH_XIAOMI_TOUCHFEATURE=1 -DTOUCH_FOD_SUPPORT=1 -DTOUCH_THP_SUPPORT=1"]),
+              # xiaomi_touch & synaptics_tcm2 are built from stock dada byte-equivalent DCM in Stage 5b
               ("stm_nfc_i2c", xm / "st/opensource/driver", [f"NFC_ROOT={xm}/st/opensource/driver"]),
               ("stm_st54se_gpio", xm / "st/opensource/eSE-driver", ["MODNAME=st54spi_gpio"]),
               ("nxp_nci", xm / "nxp/opensource/driver", [f"NFC_ROOT={xm}/nxp/opensource/driver"]),
