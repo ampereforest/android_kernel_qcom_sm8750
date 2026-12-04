@@ -1069,6 +1069,29 @@ def overlay_dada_dts(xiaomi_dts: Path, dodge_dts: Path):
     print(f"[overlay] Copied {copied} Xiaomi dada DTS/DTSI files into {q_dst}")
 
 
+def patch_eva_debugfs_names(dodge_mods: Path):
+    """Use a non-address ID; %pK renders as zero in restricted contexts."""
+    src = dodge_mods / "qcom/opensource/eva-kernel/msm/eva/msm_cvp_debug.c"
+    text = src.read_text()
+    edits = (
+        ("#include <linux/debugfs.h>\n",
+         "#include <linux/atomic.h>\n#include <linux/debugfs.h>\n"),
+        ("struct dentry *msm_cvp_debugfs_init_inst(struct msm_cvp_inst *inst,\n",
+         "static atomic64_t cvp_debugfs_inst_seq = ATOMIC64_INIT(0);\n\n"
+         "struct dentry *msm_cvp_debugfs_init_inst(struct msm_cvp_inst *inst,\n"),
+        ('\tsnprintf(debugfs_name, MAX_DEBUGFS_NAME, "inst_%pK", inst);\n',
+         '\t/* Never use a redacted pointer as a directory key. */\n'
+         '\tsnprintf(debugfs_name, sizeof(debugfs_name), "inst_%016llx",\n'
+         '\t\t (unsigned long long)atomic64_inc_return(&cvp_debugfs_inst_seq));\n'),
+    )
+    for old, new in edits:
+        if text.count(old) != 1:
+            raise RuntimeError(f"EVA debugfs source drift in {src}: {old!r}")
+        text = text.replace(old, new, 1)
+    src.write_text(text)
+    print("[overlay] EVA debugfs uses monotonic, non-address instance IDs")
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--dada-drivers", type=Path, required=True)
@@ -1095,6 +1118,7 @@ def main():
         )
         print(f"[overlay] Added inline stub {sdei_h} for qcom_wdt_core.ko")
     overlay_xiaomi_oot(args.xiaomi_mods, args.dodge_mods)
+    patch_eva_debugfs_names(args.dodge_mods)
     overlay_dada_dts(args.xiaomi_dts, args.dodge_dts)
 
 
