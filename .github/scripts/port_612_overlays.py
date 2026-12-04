@@ -1092,6 +1092,27 @@ def patch_eva_debugfs_names(dodge_mods: Path):
     print("[overlay] EVA debugfs uses monotonic, non-address instance IDs")
 
 
+def patch_soc_zram_cma(dodge_qcom: Path):
+    """Match the GKI swap-write allocation flags, without altering reclaim globally."""
+    src = dodge_qcom / "drivers/block/zram/zram_drv.c"
+    text = src.read_text()
+    for old in (
+        "handle = zs_malloc(zram->mem_pool, comp_len,\n"
+        "\t\t\t\t__GFP_KSWAPD_RECLAIM |\n"
+        "\t\t\t\t__GFP_NOWARN |\n"
+        "\t\t\t\t__GFP_HIGHMEM |\n"
+        "\t\t\t\t__GFP_MOVABLE);",
+        "handle = zs_malloc(zram->mem_pool, comp_len,\n"
+        "\t\t\t\tGFP_NOIO | __GFP_HIGHMEM |\n"
+        "\t\t\t\t__GFP_MOVABLE);",
+    ):
+        if text.count(old) != 1:
+            raise RuntimeError(f"SoC zram write allocation source drift in {src}")
+        text = text.replace(old, old.removesuffix(");") + " | __GFP_CMA);", 1)
+    src.write_text(text)
+    print("[overlay] SoC zram swap-write attempts match GKI CMA eligibility")
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--dada-drivers", type=Path, required=True)
@@ -1105,6 +1126,7 @@ def main():
 
     generate_soc_config_fragment(args.dodge_qcom, args.out_soc_fragment)
     overlay_dada_drivers(args.dada_drivers, args.dodge_qcom)
+    patch_soc_zram_cma(args.dodge_qcom)
     merge_xiaomi_haptics_attrs(args.dodge_qcom)
     # Provide missing <soc/qcom/qcom_sdei.h> inline stub so qcom_wdt_core.ko (and gh_virt_wdt.ko) compile cleanly
     sdei_h = args.dodge_qcom / "include/soc/qcom/qcom_sdei.h"
