@@ -1511,6 +1511,326 @@ def patch_qcom_wdt_diag(dodge_qcom: Path):
         print("[overlay] Patched gh_virt_wdt.c to adopt pre-enabled HYP vWDOG cleanly")
 
 
+def patch_sm8750_soc_stability(dodge_qcom: Path, dodge_mods: Path):
+    """Restore Xiaomi 15 (dada) 6.6.163 hardware-register, clock, GDSC, RPMh, SCM & Synx parity."""
+
+    def apply_edits(path: Path, edits: tuple[tuple[str, str], ...], label: str):
+        text = path.read_text(errors="replace")
+        for old, new in edits:
+            cnt = text.count(old)
+            if cnt != 1:
+                raise RuntimeError(f"{label} source drift in {path} (count={cnt}): {old!r}")
+            text = text.replace(old, new, 1)
+        path.write_text(text)
+        print(f"[overlay] {label}")
+
+    # 1. evacc-sun.c: restore MVS0C_CFG3 (0x8040) & MVS0_CFG3 (0x8074) 0x1f<<21 delay-accu + mem redundancy
+    apply_edits(
+        dodge_qcom / "drivers/clk/qcom/evacc-sun.c",
+        (
+            (
+                "static int eva_cc_sun_probe(struct platform_device *pdev)\n"
+                "{\n"
+                "\tstruct regmap *regmap;\n",
+                "static int eva_cc_sun_probe(struct platform_device *pdev)\n"
+                "{\n"
+                "\tunsigned int dly_accu_mask = 0x1f << 21;\n"
+                "\tstruct regmap *regmap;\n",
+            ),
+            (
+                "\tclk_taycan_elu_pll_configure(&eva_cc_pll0, regmap, &eva_cc_pll0_config);\n\n"
+                "\tret = eva_cc_sun_fixup(pdev, regmap);\n",
+                "\tclk_taycan_elu_pll_configure(&eva_cc_pll0, regmap, &eva_cc_pll0_config);\n\n"
+                "\t/*\n"
+                "\t * Maximize ctl data download delay and enable memory redundancy:\n"
+                "\t * MVS0C_CFG3 (0x8040) and MVS0_CFG3 (0x8074)\n"
+                "\t */\n"
+                "\tregmap_update_bits(regmap, 0x8040, dly_accu_mask, dly_accu_mask);\n"
+                "\tregmap_update_bits(regmap, 0x8074, dly_accu_mask, dly_accu_mask);\n\n"
+                "\tret = eva_cc_sun_fixup(pdev, regmap);\n",
+            ),
+        ),
+        "Restored evacc-sun.c MVS0C_CFG3/MVS0_CFG3 0x1f<<21 delay-accu & mem redundancy",
+    )
+
+    # 2. videocc-sun.c: restore full 0x1f<<21 mask (bit 25 memory redundancy)
+    apply_edits(
+        dodge_qcom / "drivers/clk/qcom/videocc-sun.c",
+        (
+            (
+                "\tunsigned int dly_accu_mask = 0xf << 21;\n",
+                "\tunsigned int dly_accu_mask = 0x1f << 21;\n",
+            ),
+        ),
+        "Restored videocc-sun.c dly_accu_mask 0x1f<<21 (bit 25 mem redundancy)",
+    )
+
+    # 3. clk-rcg2.c: match Xiaomi 6.6 enable_safe_config (!clk_hw_is_prepared) on all 27 camcc-sun RCGs
+    apply_edits(
+        dodge_qcom / "drivers/clk/qcom/clk-rcg2.c",
+        (
+            (
+                "\tif (rcg->enable_safe_config && (!rcg->is_enabled\n"
+                "\t    || !clk_hw_is_enabled(hw)) && !src) {\n",
+                "\tif (rcg->enable_safe_config && (!clk_hw_is_prepared(hw)\n"
+                "\t    || !clk_hw_is_enabled(hw)) && !src) {\n",
+            ),
+            (
+                "\tif (rcg->enable_safe_config && !rcg->is_enabled) {\n"
+                "\t\trcg->current_freq = rate;\n"
+                "\t\treturn 0;\n"
+                "\t}\n",
+                "\tif (rcg->enable_safe_config && !clk_hw_is_prepared(hw)) {\n"
+                "\t\trcg->current_freq = rate;\n"
+                "\t\treturn 0;\n"
+                "\t}\n",
+            ),
+        ),
+        "Restored clk-rcg2.c enable_safe_config !clk_hw_is_prepared(hw) parity",
+    )
+
+    # 4. gdsc-regulator.c & gdsc.c: restore RETAIN_FF_ENABLE before HW_CTRL & on already-enabled probe
+    apply_edits(
+        dodge_qcom / "drivers/clk/qcom/gdsc-regulator.c",
+        (
+            (
+                "\tsc->is_gdsc_enabled = !(regval & mask);\n\n"
+                "\treturn 0;\n"
+                "}\n\n"
+                "static int gdsc_is_enabled(struct regulator_dev *rdev)\n",
+                "\tsc->is_gdsc_enabled = !(regval & mask);\n\n"
+                "\tif (sc->is_gdsc_enabled && sc->retain_ff_enable)\n"
+                "\t\tregmap_update_bits(sc->regmap, REG_OFFSET,\n"
+                "\t\t\tRETAIN_FF_ENABLE_MASK, RETAIN_FF_ENABLE_MASK);\n\n"
+                "\treturn 0;\n"
+                "}\n\n"
+                "static int gdsc_is_enabled(struct regulator_dev *rdev)\n",
+            ),
+        ),
+        "Restored gdsc-regulator.c RETAIN_FF_ENABLE on already-enabled GDSC probe",
+    )
+
+    apply_edits(
+        dodge_qcom / "drivers/clk/qcom/gdsc.c",
+        (
+            (
+                "\t/* Turn on HW trigger mode if supported */\n"
+                "\tif (sc->flags & HW_CTRL) {\n"
+                "\t\tret = gdsc_hwctrl(sc, true);\n"
+                "\t\tif (ret)\n"
+                "\t\t\treturn ret;\n"
+                "\t\t/*\n"
+                "\t\t * Wait for the GDSC to go through a power down and\n"
+                "\t\t * up cycle.  In case a firmware ends up polling status\n"
+                "\t\t * bits for the gdsc, it might read an 'on' status before\n"
+                "\t\t * the GDSC can finish the power cycle.\n"
+                "\t\t * We wait 1us before returning to ensure the firmware\n"
+                "\t\t * can't immediately poll the status bits.\n"
+                "\t\t */\n"
+                "\t\tudelay(1);\n"
+                "\t}\n\n"
+                "\tif (sc->flags & RETAIN_FF_ENABLE)\n"
+                "\t\tgdsc_retain_ff_on(sc);\n",
+                "\tif (sc->flags & RETAIN_FF_ENABLE)\n"
+                "\t\tgdsc_retain_ff_on(sc);\n\n"
+                "\t/* Turn on HW trigger mode if supported */\n"
+                "\tif (sc->flags & HW_CTRL) {\n"
+                "\t\tret = gdsc_hwctrl(sc, true);\n"
+                "\t\tif (ret)\n"
+                "\t\t\treturn ret;\n"
+                "\t\tudelay(1);\n"
+                "\t}\n",
+            ),
+            (
+                "\t\t/* Turn on HW trigger mode if supported */\n"
+                "\t\tif (sc->flags & HW_CTRL) {\n"
+                "\t\t\tret = gdsc_hwctrl(sc, true);\n"
+                "\t\t\tif (ret)\n"
+                "\t\t\t\tgoto err_disable_supply;\n"
+                "\t\t}\n\n"
+                "\t\t/*\n"
+                "\t\t * Make sure the retain bit is set if the GDSC is already on,\n"
+                "\t\t * otherwise we end up turning off the GDSC and destroying all\n"
+                "\t\t * the register contents that we thought we were saving.\n"
+                "\t\t */\n"
+                "\t\tif (sc->flags & RETAIN_FF_ENABLE)\n"
+                "\t\t\tgdsc_retain_ff_on(sc);\n",
+                "\t\t/*\n"
+                "\t\t * Make sure the retain bit is set before HW_CTRL is enabled,\n"
+                "\t\t * otherwise HW collapse destroys register contents.\n"
+                "\t\t */\n"
+                "\t\tif (sc->flags & RETAIN_FF_ENABLE)\n"
+                "\t\t\tgdsc_retain_ff_on(sc);\n\n"
+                "\t\t/* Turn on HW trigger mode if supported */\n"
+                "\t\tif (sc->flags & HW_CTRL) {\n"
+                "\t\t\tret = gdsc_hwctrl(sc, true);\n"
+                "\t\t\tif (ret)\n"
+                "\t\t\t\tgoto err_disable_supply;\n"
+                "\t\t}\n",
+            ),
+        ),
+        "Restored gdsc.c RETAIN_FF_ENABLE ordering before HW_CTRL",
+    )
+
+    # 5. rpmh-rsc.c: restore VREG_ADDR (addr & ~0xF) in-flight VREG collision check
+    apply_edits(
+        dodge_qcom / "drivers/soc/qcom/rpmh-rsc.c",
+        (
+            (
+                "#define ACCL_TYPE(addr)\t\t\t((addr >> 16) & 0xF)\n",
+                "#define ACCL_TYPE(addr)\t\t\t((addr >> 16) & 0xF)\n"
+                "#define VREG_ADDR(addr)\t\t\t((addr) & ~0xFU)\n"
+                "#define HW_ACCL_VREG\t\t\t0x4\n",
+            ),
+            (
+                "\t\tfor_each_set_bit(j, &curr_enabled, tcs->ncpt) {\n"
+                "\t\t\taddr = read_tcs_cmd(drv, drv->regs[RSC_DRV_CMD_ADDR], i, j);\n"
+                "\t\t\tfor (k = 0; k < msg->num_cmds; k++) {\n"
+                "\t\t\t\tif (cmd_db_match_resource_addr(msg->cmds[k].addr, addr))\n"
+                "\t\t\t\t\treturn -EBUSY;\n"
+                "\t\t\t}\n"
+                "\t\t}\n",
+                "\t\tfor_each_set_bit(j, &curr_enabled, tcs->ncpt) {\n"
+                "\t\t\taddr = read_tcs_cmd(drv, drv->regs[RSC_DRV_CMD_ADDR], i, j);\n"
+                "\t\t\tfor (k = 0; k < msg->num_cmds; k++) {\n"
+                "\t\t\t\tif (ACCL_TYPE(msg->cmds[k].addr) == HW_ACCL_VREG &&\n"
+                "\t\t\t\t    VREG_ADDR(addr) == VREG_ADDR(msg->cmds[k].addr))\n"
+                "\t\t\t\t\treturn -EBUSY;\n"
+                "\t\t\t\tif (cmd_db_match_resource_addr(msg->cmds[k].addr, addr))\n"
+                "\t\t\t\t\treturn -EBUSY;\n"
+                "\t\t\t}\n"
+                "\t\t}\n",
+            ),
+        ),
+        "Restored rpmh-rsc.c VREG_ADDR in-flight VREG serialization check",
+    )
+
+    # 6. qcom-rpmh-regulator.c: restore Xiaomi 6.6 pmic5-ldo framework_mode map (LPM->IDLE, HPM->NORMAL)
+    apply_edits(
+        dodge_qcom / "drivers/regulator/qcom-rpmh-regulator.c",
+        (
+            (
+                "static const struct rpmh_regulator_mode\n"
+                "rpmh_regulator_mode_map_pmic5_ldo[RPMH_REGULATOR_MODE_COUNT] = {\n"
+                "\t[RPMH_REGULATOR_MODE_PASS] = {\n"
+                "\t\t.pmic_mode = RPMH_REGULATOR_MODE_PMIC5_LDO_BYPASS,\n"
+                "\t\t.framework_mode = REGULATOR_MODE_STANDBY,\n"
+                "\t},\n"
+                "\t[RPMH_REGULATOR_MODE_RET] = {\n"
+                "\t\t.pmic_mode = RPMH_REGULATOR_MODE_PMIC5_LDO_RM,\n"
+                "\t\t.framework_mode = REGULATOR_MODE_IDLE,\n"
+                "\t},\n"
+                "\t[RPMH_REGULATOR_MODE_LPM] = {\n"
+                "\t\t.pmic_mode = RPMH_REGULATOR_MODE_PMIC5_LDO_LPM,\n"
+                "\t\t.framework_mode = REGULATOR_MODE_NORMAL,\n"
+                "\t},\n"
+                "\t[RPMH_REGULATOR_MODE_HPM] = {\n"
+                "\t\t.pmic_mode = RPMH_REGULATOR_MODE_PMIC5_LDO_HPM,\n"
+                "\t\t.framework_mode = REGULATOR_MODE_FAST,\n"
+                "\t},\n"
+                "};\n",
+                "static const struct rpmh_regulator_mode\n"
+                "rpmh_regulator_mode_map_pmic5_ldo[RPMH_REGULATOR_MODE_COUNT] = {\n"
+                "\t[RPMH_REGULATOR_MODE_RET] = {\n"
+                "\t\t.pmic_mode = RPMH_REGULATOR_MODE_PMIC5_LDO_RM,\n"
+                "\t\t.framework_mode = REGULATOR_MODE_STANDBY,\n"
+                "\t},\n"
+                "\t[RPMH_REGULATOR_MODE_LPM] = {\n"
+                "\t\t.pmic_mode = RPMH_REGULATOR_MODE_PMIC5_LDO_LPM,\n"
+                "\t\t.framework_mode = REGULATOR_MODE_IDLE,\n"
+                "\t},\n"
+                "\t[RPMH_REGULATOR_MODE_HPM] = {\n"
+                "\t\t.pmic_mode = RPMH_REGULATOR_MODE_PMIC5_LDO_HPM,\n"
+                "\t\t.framework_mode = REGULATOR_MODE_NORMAL,\n"
+                "\t},\n"
+                "};\n",
+            ),
+        ),
+        "Restored qcom-rpmh-regulator.c pmic5-ldo framework_mode map (Xiaomi 6.6 parity)",
+    )
+
+    # 7. qcom_scm-smc.c & qcom_scm.c: fix unguarded TASK_KILLABLE premature TZ WAITQ_RESUME & enlarge tzmem pool
+    apply_edits(
+        dodge_qcom / "drivers/firmware/qcom/qcom_scm-smc.c",
+        (
+            (
+                "\t\t\tif (res->a0 == QCOM_SCM_WAITQ_SLEEP) {\n"
+                "\t\t\t\ttrace_scm_waitq_sleep(wq_ctx, smc_call_ctx);\n"
+                "\t\t\t\twait_for_completion_state(wq, TASK_IDLE | TASK_FREEZABLE\n"
+                "\t\t\t\t\t\t\t| TASK_KILLABLE);\n"
+                "\t\t\t\ttrace_scm_waitq_resume(smc_call_ctx);\n",
+                "\t\t\tif (res->a0 == QCOM_SCM_WAITQ_SLEEP) {\n"
+                "\t\t\t\ttrace_scm_waitq_sleep(wq_ctx, smc_call_ctx);\n"
+                "\t\t\t\t/* Never wake prematurely on SIGKILL and issue out-of-order WAITQ_RESUME to TZ. */\n"
+                "\t\t\t\twait_for_completion(wq);\n"
+                "\t\t\t\ttrace_scm_waitq_resume(smc_call_ctx);\n",
+            ),
+        ),
+        "Fixed qcom_scm-smc.c unguarded TASK_KILLABLE wait_for_completion in QCOM_SCM_WAITQ_SLEEP",
+    )
+
+    apply_edits(
+        dodge_qcom / "drivers/firmware/qcom/qcom_scm.c",
+        (
+            (
+                "\telse\n"
+                "\t\tpool_config.initial_size = SZ_512K;\n",
+                "\telse\n"
+                "\t\tpool_config.initial_size = SZ_2M;\n",
+            ),
+        ),
+        "Raised qcom_scm.c static tzmem pool SZ_512K -> SZ_2M to avoid runtime fallback",
+    )
+
+    # 8. synx.c: restore Xiaomi 6.6 num_objs bounds check, fence NULL init & copy_to_user error release
+    apply_edits(
+        dodge_mods / "qcom/opensource/synx-kernel/msm/synx/synx.c",
+        (
+            (
+                "\tif (copy_from_user(&arr_info,\n"
+                "\t\t\tu64_to_user_ptr(k_ioctl->ioctl_ptr),\n"
+                "\t\t\tk_ioctl->size))\n"
+                "\t\treturn -EFAULT;\n\n"
+                "\tarr = kcalloc(arr_info.num_objs,\n",
+                "\tif (copy_from_user(&arr_info,\n"
+                "\t\t\tu64_to_user_ptr(k_ioctl->ioctl_ptr),\n"
+                "\t\t\tk_ioctl->size))\n"
+                "\t\treturn -EFAULT;\n\n"
+                "\tif (arr_info.num_objs == 0 || arr_info.num_objs >= SYNX_MAX_OBJS) {\n"
+                "\t\tdprintk(SYNX_ERR, \"invalid num_objs %u\\n\", arr_info.num_objs);\n"
+                "\t\treturn -SYNX_INVALID;\n"
+                "\t}\n\n"
+                "\tarr = kcalloc(arr_info.num_objs,\n",
+            ),
+            (
+                "\t\tparams.indv.flags = arr[idx].flags;\n\n"
+                "\t\tif (arr[idx].flags & SYNX_IMPORT_DMA_FENCE)\n",
+                "\t\tparams.indv.flags = arr[idx].flags;\n"
+                "\t\tparams.indv.fence = NULL;\n\n"
+                "\t\tif (arr[idx].flags & SYNX_IMPORT_DMA_FENCE)\n",
+            ),
+            (
+                "\t\tif (copy_to_user(u64_to_user_ptr(arr_info.list),\n"
+                "\t\t\tarr,\n"
+                "\t\t\tsizeof(*arr) * arr_info.num_objs)) {\n"
+                "\t\t\trc = -EFAULT;\n"
+                "\t\t\tgoto fail;\n"
+                "\t\t}\n",
+                "\t\tif (copy_to_user(u64_to_user_ptr(arr_info.list),\n"
+                "\t\t\tarr,\n"
+                "\t\t\tsizeof(*arr) * arr_info.num_objs)) {\n"
+                "\t\t\trc = -EFAULT;\n"
+                "\t\t\twhile (idx > 0)\n"
+                "\t\t\t\tsynx_release(session,\n"
+                "\t\t\t\t\tarr[--idx].new_synx_obj);\n"
+                "\t\t\tgoto fail;\n"
+                "\t\t}\n",
+            ),
+        ),
+        "Restored synx.c num_objs bounds check, fence NULL init & copy_to_user error release",
+    )
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--dada-drivers", type=Path, required=True)
@@ -1538,6 +1858,7 @@ def main():
         )
         print(f"[overlay] Added inline stub {sdei_h} for qcom_wdt_core.ko")
     patch_qcom_wdt_diag(args.dodge_qcom)
+    patch_sm8750_soc_stability(args.dodge_qcom, args.dodge_mods)
     overlay_xiaomi_oot(args.xiaomi_mods, args.dodge_mods)
     patch_camera_icp_recovery(args.xiaomi_mods)
     patch_eva_debugfs_names(args.dodge_mods)
