@@ -1645,7 +1645,7 @@ def patch_sm8750_soc_stability(dodge_qcom: Path, dodge_mods: Path):
                 "\t\t/* Turn on HW trigger mode if supported */\n"
                 "\t\tif (sc->flags & HW_CTRL) {\n"
                 "\t\t\tret = gdsc_hwctrl(sc, true);\n"
-                "\t\t\tif (ret)\n"
+                "\t\t\tif (ret < 0)\n"
                 "\t\t\t\tgoto err_disable_supply;\n"
                 "\t\t}\n\n"
                 "\t\t/*\n"
@@ -1664,7 +1664,7 @@ def patch_sm8750_soc_stability(dodge_qcom: Path, dodge_mods: Path):
                 "\t\t/* Turn on HW trigger mode if supported */\n"
                 "\t\tif (sc->flags & HW_CTRL) {\n"
                 "\t\t\tret = gdsc_hwctrl(sc, true);\n"
-                "\t\t\tif (ret)\n"
+                "\t\t\tif (ret < 0)\n"
                 "\t\t\t\tgoto err_disable_supply;\n"
                 "\t\t}\n",
             ),
