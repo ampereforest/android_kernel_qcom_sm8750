@@ -1114,6 +1114,218 @@ def patch_soc_zram_cma(dodge_qcom: Path):
     src.write_text(text)
     print("[overlay] SoC zram swap-write attempts match GKI CMA eligibility")
 
+    # Strip __GFP_CMA before SLUB allocations in OOT zsmalloc.c (matching GKI mm/zsmalloc.c)
+    zs_src = dodge_qcom / "mm/zsmalloc.c"
+    if zs_src.exists():
+        zst = zs_src.read_text(errors="replace")
+        zs_edits = (
+            (
+                "static unsigned long cache_alloc_handle(struct zs_pool *pool, gfp_t gfp)\n"
+                "{\n"
+                "\treturn (unsigned long)kmem_cache_alloc(pool->handle_cachep,\n"
+                "\t\t\tgfp & ~(__GFP_HIGHMEM|__GFP_MOVABLE));\n"
+                "}",
+                "static unsigned long cache_alloc_handle(struct zs_pool *pool, gfp_t gfp)\n"
+                "{\n"
+                "\treturn (unsigned long)kmem_cache_alloc(pool->handle_cachep,\n"
+                "\t\t\tgfp & ~(__GFP_HIGHMEM|__GFP_MOVABLE|__GFP_CMA));\n"
+                "}",
+            ),
+            (
+                "static struct zspage *cache_alloc_zspage(struct zs_pool *pool, gfp_t flags)\n"
+                "{\n"
+                "\treturn kmem_cache_zalloc(pool->zspage_cachep,\n"
+                "\t\t\tflags & ~(__GFP_HIGHMEM|__GFP_MOVABLE));\n"
+                "}",
+                "static struct zspage *cache_alloc_zspage(struct zs_pool *pool, gfp_t flags)\n"
+                "{\n"
+                "\treturn kmem_cache_zalloc(pool->zspage_cachep,\n"
+                "\t\t\tflags & ~(__GFP_HIGHMEM|__GFP_MOVABLE|__GFP_CMA));\n"
+                "}",
+            ),
+        )
+        for old, new in zs_edits:
+            if zst.count(old) != 1:
+                raise RuntimeError(f"SoC zsmalloc.c source drift in {zs_src}: {old!r}")
+            zst = zst.replace(old, new, 1)
+        zs_src.write_text(zst)
+        print("[overlay] SoC zsmalloc.c strips __GFP_CMA before SLUB handle/zspage allocs")
+
+
+def patch_eva_rcu_fget(dodge_mods: Path):
+    """Acquire file refcount before reading f_mode and bound RCU retry loop in msm_cvp_fget()."""
+    src = dodge_mods / "qcom/opensource/eva-kernel/msm/eva/msm_cvp_buf.c"
+    text = src.read_text(errors="replace")
+    old = (
+        "\trcu_read_lock();\n"
+        "loop:\n"
+        "#if (LINUX_VERSION_CODE < KERNEL_VERSION(5, 13, 0))\n"
+        "\tfile = fcheck_files(files, fd);\n"
+        "#else\n"
+        "\tfile = files_lookup_fd_raw(files, fd);\n"
+        "#endif\n"
+        "\tif (file) {\n"
+        "\t\t/* File object ref couldn't be taken.\n"
+        "\t\t * dup2() atomicity guarantee is the reason\n"
+        "\t\t * we loop to catch the new file (or NULL pointer)\n"
+        "\t\t */\n"
+        "\t\tif (file->f_mode & mask)\n"
+        "\t\t\tfile = NULL;\n"
+        "\t\telse if (!atomic_long_inc_not_zero(&file->f_count))\n"
+        "\t\t\tgoto loop;\n"
+        "\t}\n"
+        "\trcu_read_unlock();\n"
+    )
+    new = (
+        "\tunsigned int retries = 0;\n\n"
+        "\trcu_read_lock();\n"
+        "loop:\n"
+        "#if (LINUX_VERSION_CODE < KERNEL_VERSION(5, 13, 0))\n"
+        "\tfile = fcheck_files(files, fd);\n"
+        "#else\n"
+        "\tfile = files_lookup_fd_raw(files, fd);\n"
+        "#endif\n"
+        "\tif (file) {\n"
+        "\t\t/* Acquire f_count before dereferencing SLAB_TYPESAFE_BY_RCU file->f_mode. */\n"
+        "\t\tif (!atomic_long_inc_not_zero(&file->f_count)) {\n"
+        "\t\t\tif (++retries < 1024)\n"
+        "\t\t\t\tgoto loop;\n"
+        "\t\t\tfile = NULL;\n"
+        "\t\t}\n"
+        "\t}\n"
+        "\trcu_read_unlock();\n"
+        "\tif (file && (file->f_mode & mask)) {\n"
+        "\t\tfput(file);\n"
+        "\t\tfile = NULL;\n"
+        "\t}\n"
+    )
+    if text.count(old) != 1:
+        raise RuntimeError(f"EVA msm_cvp_buf.c source drift in {src}")
+    text = text.replace(old, new, 1)
+    src.write_text(text)
+    print("[overlay] Hardened EVA msm_cvp_fget() RCU refcount order & bounded retry loop")
+
+
+def patch_camera_icp_recovery(xiaomi_mods: Path):
+    """Guard ICP FW coredump on SAFEPIL TZ carveout & add plaintext md_kmsg fault/recovery breadcrumbs."""
+    cam = xiaomi_mods / "qcom/opensource/camera-kernel"
+    if not cam.exists():
+        return
+
+    # 1. cam_icp_v2_core.c: gate 8MB MEMREMAP_WC coredump on !rc & opt-in param; log pas_shutdown + WDT bite
+    v2_c = cam / "drivers/cam_icp/icp_hw/icp_proc/icp_v2_hw/cam_icp_v2_core.c"
+    t = v2_c.read_text(errors="replace")
+    v2_edits = (
+        (
+            "#include <linux/devcoredump.h>\n",
+            "#include <linux/devcoredump.h>\n#include <linux/moduleparam.h>\n",
+        ),
+        (
+            "static const struct hfi_ops hfi_icp_v2_ops = {\n",
+            "static bool icp_fw_coredump;\n"
+            "module_param(icp_fw_coredump, bool, 0644);\n"
+            "MODULE_PARM_DESC(icp_fw_coredump, \"Enable 8MB MEMREMAP_WC ICP FW devcoredump on recovery (default 0)\");\n\n"
+            "static const struct hfi_ops hfi_icp_v2_ops = {\n",
+        ),
+        (
+            "\tif (core_info->use_sec_pil) {\n"
+            "\t\trc = qcom_scm_pas_shutdown(soc_priv->fw_pas_id);\n"
+            "\t\tif (fw_dump)\n"
+            "\t\t\tcam_icp_v2_fw_coredump(icp_v2_info->soc_info.pdev);\n"
+            "\t} else {\n",
+            "\tif (core_info->use_sec_pil) {\n"
+            "\t\tpr_emerg(\"CAM_ICP_REC: pas_shutdown enter pas_id=%u fw_dump=%d\\n\",\n"
+            "\t\t\t soc_priv->fw_pas_id, fw_dump);\n"
+            "\t\trc = qcom_scm_pas_shutdown(soc_priv->fw_pas_id);\n"
+            "\t\tpr_emerg(\"CAM_ICP_REC: pas_shutdown exit pas_id=%u rc=%d\\n\",\n"
+            "\t\t\t soc_priv->fw_pas_id, rc);\n"
+            "\t\tif (fw_dump && icp_fw_coredump && !rc)\n"
+            "\t\t\tcam_icp_v2_fw_coredump(icp_v2_info->soc_info.pdev);\n"
+            "\t\telse if (fw_dump && rc)\n"
+            "\t\t\tCAM_ERR(CAM_ICP,\n"
+            "\t\t\t\t\"Skipping ICP FW coredump: pas_shutdown failed rc=%d\", rc);\n"
+            "\t} else {\n",
+        ),
+        (
+            "\t\tCAM_ERR_RATE_LIMIT(CAM_ICP, \"Fatal: Watchdog Bite from ICP\");\n"
+            "\t\trecover = true;\n",
+            "\t\tpr_emerg(\"CAM_ICP_REC: icp%u WDT bite irq status=0x%x\\n\",\n"
+            "\t\t\t icp_v2_info->soc_info.index, status);\n"
+            "\t\tCAM_ERR_RATE_LIMIT(CAM_ICP, \"Fatal: Watchdog Bite from ICP\");\n"
+            "\t\trecover = true;\n",
+        ),
+    )
+    for old, new in v2_edits:
+        if t.count(old) != 1:
+            raise RuntimeError(f"cam_icp_v2_core.c source drift: {old!r}")
+        t = t.replace(old, new, 1)
+    v2_c.write_text(t)
+
+    # 2. cam_cpastop_hw.c: emit pr_emerg on rare hardware CAMNOC error so default printk=4 captures it
+    cpas_c = cam / "drivers/cam_cpas/cpas_top/cam_cpastop_hw.c"
+    ct = cpas_c.read_text(errors="replace")
+    cpas_old = "\tCAM_ERR(CAM_CPAS, \"%s\", log_buffer);\n"
+    cpas_new = (
+        "\tpr_emerg(\"CAM_NOC_ERR: %s %s errlog0=0x%x errlog1=0x%x errlog2=0x%x\\n\",\n"
+        "\t\t camnoc_slave_err_code[err_code_index],\n"
+        "\t\t camnoc_info[camnoc_idx]->camnoc_name,\n"
+        "\t\t slave_err->errlog0_low.value,\n"
+        "\t\t slave_err->errlog1_low.value,\n"
+        "\t\t slave_err->errlog2_low.value);\n"
+        "\tCAM_ERR(CAM_CPAS, \"%s\", log_buffer);\n"
+    )
+    if ct.count(cpas_old) != 1:
+        raise RuntimeError("cam_cpastop_hw.c source drift in cam_cpastop_handle_errlogger")
+    cpas_c.write_text(ct.replace(cpas_old, cpas_new, 1))
+
+    # 3. cam_icp_hw_mgr.c: emit concise pr_emerg breadcrumbs on rare recovery path ONLY
+    mgr_c = cam / "drivers/cam_icp/icp_hw/icp_hw_mgr/cam_icp_hw_mgr.c"
+    mt = mgr_c.read_text(errors="replace")
+    mgr_edits = (
+        (
+            "\tatomic_set(&hw_mgr->recovery, 1);\n"
+            "\tcam_icp_mgr_dev_get_gdsc_control(hw_mgr);\n",
+            "\tatomic_set(&hw_mgr->recovery, 1);\n"
+            "\tpr_emerg(\"CAM_ICP_REC: [%s] trigger_recovery enter\\n\", hw_mgr->hw_mgr_name);\n"
+            "\tcam_icp_mgr_dev_get_gdsc_control(hw_mgr);\n",
+        ),
+        (
+            "\t/* Shutdown processor */\n"
+            "\tif (hw_mgr->icp_booted)\n"
+            "\t\tcam_icp_mgr_proc_shutdown(hw_mgr, use_proxy_boot_up, !hw_mgr->hfi_init_done);\n\n"
+            "\t/* power on all cores */\n"
+            "\trc = cam_icp_mgr_init_all_cores(hw_mgr);\n",
+            "\t/* Shutdown processor */\n"
+            "\tif (hw_mgr->icp_booted) {\n"
+            "\t\tcam_icp_mgr_proc_shutdown(hw_mgr, use_proxy_boot_up, !hw_mgr->hfi_init_done);\n"
+            "\t\tpr_emerg(\"CAM_ICP_REC: [%s] proc_shutdown done\\n\", hw_mgr->hw_mgr_name);\n"
+            "\t}\n\n"
+            "\t/* power on all cores */\n"
+            "\trc = cam_icp_mgr_init_all_cores(hw_mgr);\n"
+            "\tpr_emerg(\"CAM_ICP_REC: [%s] init_all_cores done rc=%d\\n\", hw_mgr->hw_mgr_name, rc);\n",
+        ),
+        (
+            "\t/* reload and reset ICP */\n"
+            "\trc = cam_icp_mgr_proc_boot(hw_mgr, use_proxy_boot_up);\n",
+            "\t/* reload and reset ICP */\n"
+            "\trc = cam_icp_mgr_proc_boot(hw_mgr, use_proxy_boot_up);\n"
+            "\tpr_emerg(\"CAM_ICP_REC: [%s] proc_boot done rc=%d\\n\", hw_mgr->hw_mgr_name, rc);\n",
+        ),
+        (
+            "\tCAM_INFO(CAM_ICP, \"[%s] FW download done successfully\",\n"
+            "\t\thw_mgr->hw_mgr_name);\n",
+            "\tpr_emerg(\"CAM_ICP_REC: [%s] restart_icp success\\n\", hw_mgr->hw_mgr_name);\n"
+            "\tCAM_INFO(CAM_ICP, \"[%s] FW download done successfully\",\n"
+            "\t\thw_mgr->hw_mgr_name);\n",
+        ),
+    )
+    for old, new in mgr_edits:
+        if mt.count(old) != 1:
+            raise RuntimeError(f"cam_icp_hw_mgr.c source drift: {old!r}")
+        mt = mt.replace(old, new, 1)
+    mgr_c.write_text(mt)
+    print("[overlay] Guarded camera-kernel ICP SAFEPIL FW coredump & added recovery pr_emerg breadcrumbs")
+
 
 def patch_qcom_wdt_diag(dodge_qcom: Path):
     """Add runtime-tunable bark/pet module params and plaintext md_kmsg CPU/stack dump on WDT bark."""
@@ -1327,7 +1539,9 @@ def main():
         print(f"[overlay] Added inline stub {sdei_h} for qcom_wdt_core.ko")
     patch_qcom_wdt_diag(args.dodge_qcom)
     overlay_xiaomi_oot(args.xiaomi_mods, args.dodge_mods)
+    patch_camera_icp_recovery(args.xiaomi_mods)
     patch_eva_debugfs_names(args.dodge_mods)
+    patch_eva_rcu_fget(args.dodge_mods)
     overlay_dada_dts(args.xiaomi_dts, args.dodge_dts)
 
 
