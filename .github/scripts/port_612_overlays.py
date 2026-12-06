@@ -55,8 +55,10 @@ def generate_soc_config_fragment(dodge_qcom: Path, out_frag: Path):
         "CONFIG_MITEE": "m",
         "CONFIG_QTI_BATTERY_CHARGER": "n",
         "CONFIG_TEE": "n",
-        "CONFIG_QCOM_WATCHDOG_BARK_TIME": "20000",
-        "CONFIG_QCOM_WATCHDOG_PET_TIME": "15000",
+        "CONFIG_QCOM_WATCHDOG_BARK_TIME": "4500",
+        "CONFIG_QCOM_WATCHDOG_PET_TIME": "2000",
+        "CONFIG_QCOM_WATCHDOG_IPI_PING": "y",
+        "CONFIG_QCOM_WATCHDOG_WAKEUP_ENABLE": "y",
         # Keep RichTap + WALT + thermal + GPU devfreq active
         "CONFIG_INPUT_QCOM_HV_HAPTICS": "m",
         "CONFIG_SCHED_WALT": "m",
@@ -1113,6 +1115,190 @@ def patch_soc_zram_cma(dodge_qcom: Path):
     print("[overlay] SoC zram swap-write attempts match GKI CMA eligibility")
 
 
+def patch_qcom_wdt_diag(dodge_qcom: Path):
+    """Add runtime-tunable bark/pet module params and plaintext md_kmsg CPU/stack dump on WDT bark."""
+    wdt_c = dodge_qcom / "drivers/soc/qcom/qcom_wdt_core.c"
+    if wdt_c.exists():
+        text = wdt_c.read_text(errors="replace")
+        hdr_anchor = "#include <linux/kmsg_dump.h>\n"
+        hdr_add = (
+            "#include <linux/kmsg_dump.h>\n"
+            "#include <linux/sched/signal.h>\n"
+            "#include <linux/sched/debug.h>\n"
+            "#include <linux/sched/task_stack.h>\n"
+            "#include <linux/uaccess.h>\n"
+            "#include <linux/stacktrace.h>\n"
+            "#include <asm/compiler.h>\n"
+        )
+        param_anchor = "static struct msm_watchdog_data *wdog_data;\n"
+        param_add = (
+            "static struct msm_watchdog_data *wdog_data;\n\n"
+            "static unsigned int bark_time_ms = QCOM_WATCHDOG_BARK_TIME;\n"
+            "module_param(bark_time_ms, uint, 0444);\n"
+            "static unsigned int pet_time_ms = QCOM_WATCHDOG_PET_TIME;\n"
+            "module_param(pet_time_ms, uint, 0444);\n\n"
+            "static bool qcom_wdt_walk_cb(void *arg, unsigned long where)\n"
+            "{\n"
+            "\tint *cnt = arg;\n"
+            "\tif (*cnt >= 12)\n"
+            "\t\treturn false;\n"
+            "\tpr_emerg(\"  [ctx#%02d] %pSb\\n\", (*cnt)++, (void *)where);\n"
+            "\treturn true;\n"
+            "}\n\n"
+            "static void qcom_wdt_scan_live_fp(struct task_struct *t)\n"
+            "{\n"
+            "\tunsigned long base = (unsigned long)task_stack_page(t);\n"
+            "\tunsigned long end, p, cur, prev_fp, lr, best_fp = 0;\n"
+            "\tint best_depth = 0, depth, idx;\n\n"
+            "\tif (!base || (base & 0xfffUL))\n"
+            "\t\treturn;\n"
+            "\tend = base + THREAD_SIZE;\n"
+            "\tfor (p = base; p + 16 <= end; p += 16) {\n"
+            "\t\tcur = p;\n"
+            "\t\tdepth = 0;\n"
+            "\t\twhile (cur >= base && cur + 16 <= end && (cur & 0xfUL) == 0 && depth < 24) {\n"
+            "\t\t\tprev_fp = 0;\n"
+            "\t\t\tlr = 0;\n"
+            "\t\t\tif (get_kernel_nofault(prev_fp, (unsigned long *)cur) ||\n"
+            "\t\t\t    get_kernel_nofault(lr, (unsigned long *)(cur + 8)))\n"
+            "\t\t\t\tbreak;\n"
+            "\t\t\tlr = ptrauth_strip_kernel_insn_pac(lr);\n"
+            "\t\t\tif ((long)lr >= 0 || (lr & 3UL) || lr == ~0UL)\n"
+            "\t\t\t\tbreak;\n"
+            "\t\t\tif (prev_fp == 0) {\n"
+            "\t\t\t\tdepth++;\n"
+            "\t\t\t\tbreak;\n"
+            "\t\t\t}\n"
+            "\t\t\tif (prev_fp <= cur || prev_fp >= end || (prev_fp & 0xfUL))\n"
+            "\t\t\t\tbreak;\n"
+            "\t\t\tdepth++;\n"
+            "\t\t\tcur = prev_fp;\n"
+            "\t\t}\n"
+            "\t\tif (depth > best_depth) {\n"
+            "\t\t\tbest_depth = depth;\n"
+            "\t\t\tbest_fp = p;\n"
+            "\t\t}\n"
+            "\t}\n"
+            "\tif (best_fp && best_depth >= 2) {\n"
+            "\t\tcur = best_fp;\n"
+            "\t\tidx = 0;\n"
+            "\t\tpr_emerg(\"WDT_LIVE_FP cpu=%d pid=%d comm=%s depth=%d stack=%px:\\n\",\n"
+            "\t\t\t task_cpu(t), t->pid, t->comm, best_depth, (void *)base);\n"
+            "\t\twhile (cur >= base && cur + 16 <= end && (cur & 0xfUL) == 0 && idx < 20) {\n"
+            "\t\t\tprev_fp = 0;\n"
+            "\t\t\tlr = 0;\n"
+            "\t\t\tif (get_kernel_nofault(prev_fp, (unsigned long *)cur) ||\n"
+            "\t\t\t    get_kernel_nofault(lr, (unsigned long *)(cur + 8)))\n"
+            "\t\t\t\tbreak;\n"
+            "\t\t\tlr = ptrauth_strip_kernel_insn_pac(lr);\n"
+            "\t\t\tpr_emerg(\"  [fp#%02d] %pSb (0x%lx)\\n\", idx++, (void *)lr, lr);\n"
+            "\t\t\tif (!prev_fp || prev_fp <= cur || prev_fp >= end || (prev_fp & 0xfUL))\n"
+            "\t\t\t\tbreak;\n"
+            "\t\t\tcur = prev_fp;\n"
+            "\t\t}\n"
+            "\t}\n"
+            "}\n\n"
+            "static void qcom_wdt_dump_kmsg_diag(struct msm_watchdog_data *wdog_dd)\n"
+            "{\n"
+            "\tint cpu, scanned = 0, runq_shown = 0;\n"
+            "\tstruct task_struct *g, *t;\n\n"
+            "\tpr_emerg(\"WDT_BARK: bark_cpu=%d bark_ms=%u pet_ms=%u last_pet=%llu thread_start=%llu timer_fired=%llu now=%llu\\n\",\n"
+            "\t\t raw_smp_processor_id(), wdog_dd->bark_time, wdog_dd->pet_time,\n"
+            "\t\t wdog_dd->last_pet, wdog_dd->thread_start, wdog_dd->timer_fired, sched_clock());\n"
+            "\tfor_each_cpu(cpu, cpu_present_mask) {\n"
+            "\t\tpr_emerg(\"WDT_CPU%d: online=%d idle_pc=%d alive=%d ping_start=%llu ping_end=%llu\\n\",\n"
+            "\t\t\t cpu, cpu_online(cpu), wdog_dd->cpu_idle_pc_state[cpu],\n"
+            "\t\t\t cpumask_test_cpu(cpu, &wdog_dd->alive_mask),\n"
+            "\t\t\t wdog_dd->ping_start[cpu], wdog_dd->ping_end[cpu]);\n"
+            "\t}\n"
+            "\tif (wdog_dd->watchdog_task) {\n"
+            "\t\tint cnt = 0;\n"
+            "\t\tstruct task_struct *wt = wdog_dd->watchdog_task;\n"
+            "\t\tpr_emerg(\"WDT_KTHREAD: cpu=%d on_cpu=%d pid=%d state=0x%x\\n\",\n"
+            "\t\t\t task_cpu(wt), READ_ONCE(wt->on_cpu), wt->pid, READ_ONCE(wt->__state));\n"
+            "\t\tqcom_wdt_scan_live_fp(wt);\n"
+            "\t\tif (wt != current)\n"
+            "\t\t\tarch_stack_walk(qcom_wdt_walk_cb, &cnt, wt, NULL);\n"
+            "\t}\n"
+            "\tfor_each_process_thread(g, t) {\n"
+            "\t\tif (++scanned > 16384)\n"
+            "\t\t\tbreak;\n"
+            "\t\tif (READ_ONCE(t->on_cpu)) {\n"
+            "\t\t\tint cnt = 0;\n"
+            "\t\t\tpr_emerg(\"WDT_ONCPU: cpu=%d pid=%d comm=%s state=0x%x stack=%px\\n\",\n"
+            "\t\t\t\t task_cpu(t), t->pid, t->comm, READ_ONCE(t->__state), task_stack_page(t));\n"
+            "\t\t\tif (t != current) {\n"
+            "\t\t\t\tqcom_wdt_scan_live_fp(t);\n"
+            "\t\t\t\tarch_stack_walk(qcom_wdt_walk_cb, &cnt, t, NULL);\n"
+            "\t\t\t}\n"
+            "\t\t} else if (READ_ONCE(t->__state) == 0 && runq_shown < 16) {\n"
+            "\t\t\trunq_shown++;\n"
+            "\t\t\tpr_emerg(\"WDT_RUNQ: cpu=%d pid=%d comm=%s\\n\",\n"
+            "\t\t\t\t task_cpu(t), t->pid, t->comm);\n"
+            "\t\t}\n"
+            "\t}\n"
+            "\tdump_stack();\n"
+            "}\n"
+        )
+        bark_anchor = "\tmd_dump_process();\n\tqcom_wdt_trigger_bite();\n"
+        bark_add = "\tqcom_wdt_dump_kmsg_diag(wdog_dd);\n\tmd_dump_process();\n\tqcom_wdt_trigger_bite();\n"
+        init_anchor = '\tdev_info(wdog_dd->dev, "QCOM Apps Watchdog Initialized\\n");\n'
+        init_add = (
+            '\tdev_info(wdog_dd->dev, "QCOM Apps Watchdog Initialized (bark=%u ms, pet=%u ms, ipi_ping=%d)\\n",\n'
+            '\t\t wdog_dd->bark_time, wdog_dd->pet_time, wdog_dd->do_ipi_ping);\n'
+        )
+        pdata_anchor = "\tpdata->bark_time = QCOM_WATCHDOG_BARK_TIME;\n\tpdata->pet_time = QCOM_WATCHDOG_PET_TIME;\n"
+        pdata_add = (
+            "\tpdata->bark_time = bark_time_ms ? bark_time_ms : QCOM_WATCHDOG_BARK_TIME;\n"
+            "\tpdata->pet_time = pet_time_ms ? pet_time_ms : QCOM_WATCHDOG_PET_TIME;\n"
+        )
+        for old, new in (
+            (hdr_anchor, hdr_add),
+            (param_anchor, param_add),
+            (bark_anchor, bark_add),
+            (init_anchor, init_add),
+            (pdata_anchor, pdata_add),
+        ):
+            if text.count(old) != 1:
+                raise RuntimeError(f"qcom_wdt_core.c source drift: {old!r}")
+            text = text.replace(old, new, 1)
+        wdt_c.write_text(text)
+        print("[overlay] Patched qcom_wdt_core.c with tunable bark/pet params & plaintext md_kmsg bark dump")
+
+    gh_c = dodge_qcom / "drivers/soc/qcom/gh_virt_wdt.c"
+    if gh_c.exists():
+        gt = gh_c.read_text(errors="replace")
+        old_en = (
+            "\tres = gh_wdt_call(VIRT_WDT_CONTROL, 3, 0, 0);\n"
+            "\thret = res.a0;\n"
+            "\tret = gh_remap_error(hret);\n"
+            "\tif (hret) {\n"
+            "\t\tdev_err(wdog_dd->dev, \"failed enabling vWDOG, hret = %d ret = %d\\n\",\n"
+            "\t\t\thret, ret);\n"
+            "\t}\n"
+        )
+        new_en = (
+            "\tres = gh_wdt_call(VIRT_WDT_STATUS, 0, 0, 0);\n"
+            "\tif (!res.a0 && (res.a1 & 1)) {\n"
+            "\t\tdev_info(wdog_dd->dev, \"vWDOG already enabled by HYP (ctl=%lu elapsed=%lu), adopting\\n\",\n"
+            "\t\t\t res.a1, res.a2);\n"
+            "\t\treturn 0;\n"
+            "\t}\n"
+            "\tres = gh_wdt_call(VIRT_WDT_CONTROL, 3, 0, 0);\n"
+            "\thret = res.a0;\n"
+            "\tret = gh_remap_error(hret);\n"
+            "\tif (hret) {\n"
+            "\t\tdev_err(wdog_dd->dev, \"failed enabling vWDOG, hret = %d ret = %d\\n\",\n"
+            "\t\t\thret, ret);\n"
+            "\t}\n"
+        )
+        if gt.count(old_en) != 1:
+            raise RuntimeError("gh_virt_wdt.c source drift in gh_enable_wdt")
+        gt = gt.replace(old_en, new_en, 1)
+        gh_c.write_text(gt)
+        print("[overlay] Patched gh_virt_wdt.c to adopt pre-enabled HYP vWDOG cleanly")
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--dada-drivers", type=Path, required=True)
@@ -1139,6 +1325,7 @@ def main():
             "#endif\n"
         )
         print(f"[overlay] Added inline stub {sdei_h} for qcom_wdt_core.ko")
+    patch_qcom_wdt_diag(args.dodge_qcom)
     overlay_xiaomi_oot(args.xiaomi_mods, args.dodge_mods)
     patch_eva_debugfs_names(args.dodge_mods)
     overlay_dada_dts(args.xiaomi_dts, args.dodge_dts)
