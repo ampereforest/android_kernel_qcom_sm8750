@@ -1705,9 +1705,9 @@ def patch_sm8750_soc_stability(dodge_qcom: Path, dodge_mods: Path):
         "Restored rpmh-rsc.c VREG_ADDR in-flight VREG serialization check",
     )
 
-    # 6. qcom-rpmh-regulator.c: restore Xiaomi 6.6 pmic5-ldo framework_mode map (LPM->IDLE, HPM->NORMAL)
+    # 6. rpmh-regulator.c: restore Xiaomi 6.6 pmic5-ldo framework_mode map (LPM->IDLE, HPM->NORMAL)
     apply_edits(
-        dodge_qcom / "drivers/regulator/qcom-rpmh-regulator.c",
+        dodge_qcom / "drivers/regulator/rpmh-regulator.c",
         (
             (
                 "static const struct rpmh_regulator_mode\n"
@@ -1746,7 +1746,7 @@ def patch_sm8750_soc_stability(dodge_qcom: Path, dodge_mods: Path):
                 "};\n",
             ),
         ),
-        "Restored qcom-rpmh-regulator.c pmic5-ldo framework_mode map (Xiaomi 6.6 parity)",
+        "Restored rpmh-regulator.c pmic5-ldo framework_mode map (Xiaomi 6.6 parity)",
     )
 
     # 7. qcom_scm-smc.c & qcom_scm.c: fix unguarded TASK_KILLABLE premature TZ WAITQ_RESUME & enlarge tzmem pool
@@ -1828,6 +1828,237 @@ def patch_sm8750_soc_stability(dodge_qcom: Path, dodge_mods: Path):
             ),
         ),
         "Restored synx.c num_objs bounds check, fence NULL init & copy_to_user error release",
+    )
+
+    # 9. qcom-iommu-util.h / qcom-iommu-util.c / arm-smmu.c:
+    #    Restore Xiaomi 6.6 qcom,iommu-dma-addr-pool reserved-region generation so
+    #    ipa_smmu_uc / ipa_smmu_ap stay strictly within [0x20000000, 0x40000000)
+    #    instead of allocating 36-bit IOVAs (0xf_ffffe000) that (u32)cmd.phys_base
+    #    in ipa3_uc_setup_event_ring truncates to unmapped 0x00000000ffffe000 ->
+    #    arm-smmu CB#8 translation fault -> kernel BUG at arm-smmu.c:1021 on Wi-Fi connect.
+    apply_edits(
+        dodge_qcom / "include/linux/qcom-iommu-util.h",
+        (
+            (
+                "struct device_node *qcom_iommu_group_parse_phandle(struct device *dev);\n"
+                "int qcom_iommu_get_fast_iova_range(struct device *dev,\n",
+                "struct device_node *qcom_iommu_group_parse_phandle(struct device *dev);\n"
+                "int qcom_iommu_generate_dma_regions(struct device *dev,\n"
+                "\t\t\t\t    struct list_head *head);\n"
+                "void qcom_iommu_generate_resv_regions(struct device *dev,\n"
+                "\t\t\t\t      struct list_head *list);\n"
+                "int qcom_iommu_get_fast_iova_range(struct device *dev,\n",
+            ),
+        ),
+        "Restored qcom_iommu_generate_{dma,resv}_regions declarations in qcom-iommu-util.h",
+    )
+
+    apply_edits(
+        dodge_qcom / "drivers/iommu/qcom-iommu-util.c",
+        (
+            (
+                "\treturn 0;\n"
+                "}\n\n"
+                "void qcom_iommu_get_resv_regions(struct device *dev, struct list_head *list)\n",
+                "\treturn 0;\n"
+                "}\n\n"
+                "static bool check_overlap(struct iommu_resv_region *region, u64 start, u64 end)\n"
+                "{\n"
+                "\tu64 region_end = region->start + region->length - 1;\n\n"
+                "\treturn end >= region->start && start <= region_end;\n"
+                "}\n\n"
+                "static int insert_range(const __be32 *p, int naddr, int nsize, void *arg)\n"
+                "{\n"
+                "\tstruct list_head *head = arg;\n"
+                "\tstruct iommu_resv_region *region, *new;\n"
+                "\tu64 start = of_read_number(p, naddr);\n"
+                "\tu64 end = start + of_read_number(p + naddr, nsize) - 1;\n\n"
+                "\tlist_for_each_entry(region, head, list) {\n"
+                "\t\tif (check_overlap(region, start, end))\n"
+                "\t\t\treturn -EINVAL;\n\n"
+                "\t\tif (start < region->start)\n"
+                "\t\t\tbreak;\n"
+                "\t}\n\n"
+                "\tnew = iommu_alloc_resv_region(start, end - start + 1,\n"
+                "\t\t\t\t\t0, IOMMU_RESV_RESERVED, GFP_KERNEL);\n"
+                "\tif (!new)\n"
+                "\t\treturn -ENOMEM;\n"
+                "\tlist_add_tail(&new->list, &region->list);\n"
+                "\treturn 0;\n"
+                "}\n\n"
+                "int qcom_iommu_generate_dma_regions(struct device *dev,\n"
+                "\t\tstruct list_head *head)\n"
+                "{\n"
+                "\tstruct qcom_iommu_range_prop_cb_data insert_range_cb_data = {\n"
+                "\t\t.range_prop_entry_cb_fn = insert_range,\n"
+                "\t\t.arg = head,\n"
+                "\t};\n\n"
+                "\treturn of_property_walk_each_entry(dev, \"qcom,iommu-dma-addr-pool\",\n"
+                "\t\t\t\t\t   &insert_range_cb_data);\n"
+                "}\n"
+                "EXPORT_SYMBOL(qcom_iommu_generate_dma_regions);\n\n"
+                "static int invert_regions(struct list_head *head, struct list_head *inverted)\n"
+                "{\n"
+                "\tstruct iommu_resv_region *prev, *curr, *new;\n"
+                "\tphys_addr_t rsv_start;\n"
+                "\tsize_t rsv_size;\n"
+                "\tint ret = 0;\n\n"
+                "\tif (list_empty(head))\n"
+                "\t\treturn -EINVAL;\n\n"
+                "\tprev = NULL;\n"
+                "\tlist_for_each_entry(curr, head, list) {\n"
+                "\t\tif (!prev)\n"
+                "\t\t\tgoto next;\n\n"
+                "\t\trsv_start = prev->start + prev->length;\n"
+                "\t\trsv_size = curr->start - rsv_start;\n"
+                "\t\tif (!rsv_size)\n"
+                "\t\t\tgoto next;\n\n"
+                "\t\tnew = iommu_alloc_resv_region(rsv_start, rsv_size,\n"
+                "\t\t\t\t\t\t0, IOMMU_RESV_RESERVED, GFP_KERNEL);\n"
+                "\t\tif (!new) {\n"
+                "\t\t\tret = -ENOMEM;\n"
+                "\t\t\tgoto out_err;\n"
+                "\t\t}\n"
+                "\t\tlist_add_tail(&new->list, inverted);\n"
+                "next:\n"
+                "\t\tprev = curr;\n"
+                "\t}\n\n"
+                "\tcurr = list_first_entry(head, struct iommu_resv_region, list);\n"
+                "\trsv_start = 0;\n"
+                "\trsv_size = curr->start;\n"
+                "\tif (rsv_size) {\n"
+                "\t\tnew = iommu_alloc_resv_region(rsv_start, rsv_size,\n"
+                "\t\t\t\t\t\t0, IOMMU_RESV_RESERVED, GFP_KERNEL);\n"
+                "\t\tif (!new) {\n"
+                "\t\t\tret = -ENOMEM;\n"
+                "\t\t\tgoto out_err;\n"
+                "\t\t}\n"
+                "\t\tlist_add(&new->list, inverted);\n"
+                "\t}\n\n"
+                "\trsv_start = prev->start + prev->length;\n"
+                "\trsv_size = -rsv_start;\n\n"
+                "\tif (rsv_size && (U64_MAX - prev->start > prev->length)) {\n"
+                "\t\tnew = iommu_alloc_resv_region(rsv_start, rsv_size,\n"
+                "\t\t\t\t\t\t0, IOMMU_RESV_RESERVED, GFP_KERNEL);\n"
+                "\t\tif (!new) {\n"
+                "\t\t\tret = -ENOMEM;\n"
+                "\t\t\tgoto out_err;\n"
+                "\t\t}\n"
+                "\t\tlist_add_tail(&new->list, inverted);\n"
+                "\t}\n\n"
+                "\treturn 0;\n\n"
+                "out_err:\n"
+                "\tlist_for_each_entry_safe(curr, prev, inverted, list)\n"
+                "\t\tkfree(curr);\n"
+                "\treturn ret;\n"
+                "}\n\n"
+                "void qcom_iommu_generate_resv_regions(struct device *dev,\n"
+                "\t\t\t\t      struct list_head *head)\n"
+                "{\n"
+                "\tstruct iommu_resv_region *region;\n"
+                "\tLIST_HEAD(dma_regions);\n"
+                "\tLIST_HEAD(resv_regions);\n"
+                "\tint ret;\n\n"
+                "\tret = qcom_iommu_generate_dma_regions(dev, &dma_regions);\n"
+                "\tif (ret)\n"
+                "\t\treturn;\n\n"
+                "\tret = invert_regions(&dma_regions, &resv_regions);\n"
+                "\tiommu_put_resv_regions(dev, &dma_regions);\n"
+                "\tif (ret)\n"
+                "\t\treturn;\n\n"
+                "\tlist_for_each_entry(region, &resv_regions, list) {\n"
+                "\t\tdev_dbg(dev, \"Reserved region %llx-%llx\\n\",\n"
+                "\t\t\t(u64)region->start,\n"
+                "\t\t\t(u64)(region->start + region->length - 1));\n"
+                "\t}\n\n"
+                "\tlist_splice(&resv_regions, head);\n"
+                "}\n"
+                "EXPORT_SYMBOL(qcom_iommu_generate_resv_regions);\n\n"
+                "void qcom_iommu_get_resv_regions(struct device *dev, struct list_head *list)\n",
+            ),
+            (
+                "\t/*\n"
+                "\t * Legacy property - should be removed post kernel version 6.6.\n"
+                "\t */\n"
+                "\tif (of_property_present(np, \"qcom,iommu-dma-addr-pool\")) {\n"
+                "\t\tWARN(1, \"qcom,iommu-dma-addr-pool is deprecated. Switch to using iommu-addresses.\");\n"
+                "\t\treturn -EINVAL;\n"
+                "\t}\n\n"
+                "\tret = get_iova_range_from_iommu_addresses(dev, &dma_range,\n"
+                "\t\t\t\t\t\t  fastmap_max_iova);\n"
+                "\tif (ret && ret != -ENODEV) {\n"
+                "\t\tdev_err(dev, \"Parsing iommu-addresses into set failed with %d\\n\", ret);\n"
+                "\t\treturn ret;\n"
+                "\t} else if (ret) {\n"
+                "\t\tdma_range.base = 0;\n"
+                "\t\tdma_range.end = fastmap_max_iova;\n"
+                "\t}\n",
+                "\t/*\n"
+                "\t * Support Xiaomi 6.6 DT qcom,iommu-dma-addr-pool alongside iommu-addresses.\n"
+                "\t */\n"
+                "\tret = of_property_walk_each_entry(dev, \"qcom,iommu-dma-addr-pool\",\n"
+                "\t\t\t\t\t  &get_addr_range_cb_data);\n"
+                "\tif (ret && ret != -ENODEV) {\n"
+                "\t\tdev_err(dev, \"Parsing qcom,iommu-dma-addr-pool failed\\n\");\n"
+                "\t\treturn ret;\n"
+                "\t}\n"
+                "\tif (ret) {\n"
+                "\t\tret = get_iova_range_from_iommu_addresses(dev, &dma_range,\n"
+                "\t\t\t\t\t\t\t  fastmap_max_iova);\n"
+                "\t\tif (ret && ret != -ENODEV) {\n"
+                "\t\t\tdev_err(dev, \"Parsing iommu-addresses into set failed with %d\\n\", ret);\n"
+                "\t\t\treturn ret;\n"
+                "\t\t} else if (ret) {\n"
+                "\t\t\tdma_range.base = 0;\n"
+                "\t\t\tdma_range.end = fastmap_max_iova;\n"
+                "\t\t}\n"
+                "\t}\n",
+            ),
+        ),
+        "Restored qcom-iommu-util.c qcom,iommu-dma-addr-pool reserved-region & fastmap support",
+    )
+
+    apply_edits(
+        dodge_qcom / "drivers/iommu/arm/arm-smmu/arm-smmu.c",
+        (
+            (
+                "static void arm_smmu_get_resv_regions(struct device *dev,\n"
+                "\t\t\t\t      struct list_head *head)\n"
+                "{\n"
+                "\tstruct iommu_resv_region *region;\n"
+                "\tstruct device_node *np;\n"
+                "\tint prot = IOMMU_WRITE | IOMMU_NOEXEC | IOMMU_MMIO;\n\n"
+                "\tif (dev->of_node) {\n"
+                "\t\tnp = of_parse_phandle(dev->of_node, \"qcom,iommu-group\", 0);\n"
+                "\t\tif (!np)\n"
+                "\t\t\tnp = dev->of_node;\n\n"
+                "\t\tif (of_property_present(np, \"qcom,iommu-dma-addr-pool\"))\n"
+                "\t\t\tWARN(1, \"%s: qcom,iommu-dma-addr-pool is deprecated. Switch to using iommu-addresses.\",\n"
+                "\t\t\t\tdev_name(dev));\n"
+                "\t}\n\n"
+                "\tregion = iommu_alloc_resv_region(MSI_IOVA_BASE, MSI_IOVA_LENGTH,\n"
+                "\t\t\t\t\t prot, IOMMU_RESV_SW_MSI, GFP_KERNEL);\n"
+                "\tif (!region)\n"
+                "\t\treturn;\n\n"
+                "\tlist_add_tail(&region->list, head);\n\n"
+                "\tiommu_dma_get_resv_regions(dev, head);\n"
+                "}\n",
+                "static void arm_smmu_get_resv_regions(struct device *dev,\n"
+                "\t\t\t\t      struct list_head *head)\n"
+                "{\n"
+                "\tstruct iommu_resv_region *region;\n"
+                "\tint prot = IOMMU_WRITE | IOMMU_NOEXEC | IOMMU_MMIO;\n\n"
+                "\tregion = iommu_alloc_resv_region(MSI_IOVA_BASE, MSI_IOVA_LENGTH,\n"
+                "\t\t\t\t\t prot, IOMMU_RESV_SW_MSI, GFP_KERNEL);\n"
+                "\tif (!region)\n"
+                "\t\treturn;\n\n"
+                "\tlist_add_tail(&region->list, head);\n\n"
+                "\tiommu_dma_get_resv_regions(dev, head);\n\n"
+                "\tqcom_iommu_generate_resv_regions(dev, head);\n"
+                "}\n",
+            ),
+        ),
+        "Restored arm-smmu.c qcom_iommu_generate_resv_regions() call for Xiaomi 6.6 IPA SMMU DT",
     )
 
 
