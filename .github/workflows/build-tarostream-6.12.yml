@@ -390,7 +390,7 @@ jobs:
             --out-symvers "$GITHUB_WORKSPACE/dist/logs/stage4a_soc_all.symvers" \
             --log-dir "$GITHUB_WORKSPACE/dist/logs"
 
-      - name: Stage 5 — Build Dodge QCOM OOT Techpacks, Xiaomi OOT, DCM (port-6.12.119) & dada DTS
+      - name: Stage 5 — Build Dodge QCOM OOT Techpacks, Xiaomi OOT, DCM (port-6.12.120) & dada DTS
         run: |
           set -euo pipefail
           EXT_DIR="${RUNNER_TEMP}/ext"
