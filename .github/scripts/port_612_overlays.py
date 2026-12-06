@@ -1705,7 +1705,7 @@ def patch_sm8750_soc_stability(dodge_qcom: Path, dodge_mods: Path):
         "Restored rpmh-rsc.c VREG_ADDR in-flight VREG serialization check",
     )
 
-    # 6. rpmh-regulator.c: restore Xiaomi 6.6 pmic5-ldo framework_mode map (LPM->IDLE, HPM->NORMAL)
+    # 6. rpmh-regulator.c: restore Xiaomi 6.6 pmic5-ldo framework_mode map (RET->STANDBY, LPM->IDLE, HPM->FAST)
     apply_edits(
         dodge_qcom / "drivers/regulator/rpmh-regulator.c",
         (
@@ -1741,12 +1741,12 @@ def patch_sm8750_soc_stability(dodge_qcom: Path, dodge_mods: Path):
                 "\t},\n"
                 "\t[RPMH_REGULATOR_MODE_HPM] = {\n"
                 "\t\t.pmic_mode = RPMH_REGULATOR_MODE_PMIC5_LDO_HPM,\n"
-                "\t\t.framework_mode = REGULATOR_MODE_NORMAL,\n"
+                "\t\t.framework_mode = REGULATOR_MODE_FAST,\n"
                 "\t},\n"
                 "};\n",
             ),
         ),
-        "Restored rpmh-regulator.c pmic5-ldo framework_mode map (Xiaomi 6.6 parity)",
+        "Restored rpmh-regulator.c pmic5-ldo framework_mode map (Xiaomi 6.6 parity: RET->STANDBY, LPM->IDLE, HPM->FAST)",
     )
 
     # 7. qcom_scm-smc.c & qcom_scm.c: fix unguarded TASK_KILLABLE premature TZ WAITQ_RESUME & enlarge tzmem pool
