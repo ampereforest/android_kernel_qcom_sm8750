@@ -2061,6 +2061,57 @@ def patch_sm8750_soc_stability(dodge_qcom: Path, dodge_mods: Path):
         "Restored arm-smmu.c qcom_iommu_generate_resv_regions() call for Xiaomi 6.6 IPA SMMU DT",
     )
 
+    # 10. Fix cam_cc_pll6 atomic cold-boot (missing ENABLE_IN_PREPARE) and
+    #     remove cross-PLL PLL0<->PLL6 switching from cam_cc_icp_1_clk_src.
+    #     cam_cc_pll6 is a shared fixed-rate Taycan ELU PLL (like cam_cc_pll0)
+    #     with DISABLE_TO_OFF; without ENABLE_IN_PREPARE, clk_enable cold-boots
+    #     it out of PLL_RESET_N=0 inside spin_lock_irqsave without FMax vdd_mxc
+    #     calibration (~135x per camera burst). Giving cam_cc_icp_1_clk_src a
+    #     PLL0-only freq_tbl (300/400/600 MHz) keeps dynamic scaling while
+    #     eliminating PLL0<->PLL6 transitions on active ICP1/OFE traffic.
+    apply_edits(
+        dodge_qcom / "drivers/clk/qcom/camcc-sun.c",
+        (
+            (
+                "static struct clk_alpha_pll cam_cc_pll6 = {\n"
+                "\t.offset = 0x6000,\n"
+                "\t.vco_table = taycan_elu_vco,\n"
+                "\t.num_vco = ARRAY_SIZE(taycan_elu_vco),\n"
+                "\t.regs = clk_alpha_pll_regs[CLK_ALPHA_PLL_TYPE_TAYCAN_ELU],\n"
+                "\t.flags = DISABLE_TO_OFF,\n"
+                "\t.clkr = {\n",
+                "static struct clk_alpha_pll cam_cc_pll6 = {\n"
+                "\t.offset = 0x6000,\n"
+                "\t.vco_table = taycan_elu_vco,\n"
+                "\t.num_vco = ARRAY_SIZE(taycan_elu_vco),\n"
+                "\t.regs = clk_alpha_pll_regs[CLK_ALPHA_PLL_TYPE_TAYCAN_ELU],\n"
+                "\t.flags = ENABLE_IN_PREPARE | DISABLE_TO_OFF,\n"
+                "\t.clkr = {\n",
+            ),
+            (
+                "static struct clk_rcg2 cam_cc_icp_1_clk_src = {\n"
+                "\t.cmd_rcgr = 0x1123c,\n"
+                "\t.mnd_width = 0,\n"
+                "\t.hid_width = 5,\n"
+                "\t.parent_map = cam_cc_parent_map_0,\n"
+                "\t.freq_tbl = ftbl_cam_cc_icp_0_clk_src,\n",
+                "static const struct freq_tbl ftbl_cam_cc_icp_1_clk_src[] = {\n"
+                "\tF(300000000, P_CAM_CC_PLL0_OUT_EVEN, 2, 0, 0),\n"
+                "\tF(400000000, P_CAM_CC_PLL0_OUT_ODD, 1, 0, 0),\n"
+                "\tF(600000000, P_CAM_CC_PLL0_OUT_EVEN, 1, 0, 0),\n"
+                "\t{ }\n"
+                "};\n\n"
+                "static struct clk_rcg2 cam_cc_icp_1_clk_src = {\n"
+                "\t.cmd_rcgr = 0x1123c,\n"
+                "\t.mnd_width = 0,\n"
+                "\t.hid_width = 5,\n"
+                "\t.parent_map = cam_cc_parent_map_0,\n"
+                "\t.freq_tbl = ftbl_cam_cc_icp_1_clk_src,\n",
+            ),
+        ),
+        "Enabled ENABLE_IN_PREPARE on cam_cc_pll6 and gave cam_cc_icp_1_clk_src a PLL0-only freq_tbl",
+    )
+
 
 def main():
     ap = argparse.ArgumentParser()
