@@ -2112,6 +2112,26 @@ def patch_sm8750_soc_stability(dodge_qcom: Path, dodge_mods: Path):
         "Enabled ENABLE_IN_PREPARE on cam_cc_pll6 and gave cam_cc_icp_1_clk_src a PLL0-only freq_tbl",
     )
 
+    # 11. Expose qrtr_wakeup_ms as a runtime-tunable module_param (default 200 ms via
+    #     CONFIG_QRTR_WAKEUP_MS in build_dodge_soc_612.py, down from 1000 ms) so Screen-OFF
+    #     QMI/modem/DSP packets no longer chain 1s wakelock holds and abort suspend.
+    apply_edits(
+        dodge_qcom / "net/qrtr/af_qrtr.c",
+        (
+            (
+                "#include <linux/module.h>\n",
+                "#include <linux/module.h>\n#include <linux/moduleparam.h>\n",
+            ),
+            (
+                "static unsigned int qrtr_wakeup_ms = CONFIG_QRTR_WAKEUP_MS;\n",
+                "static unsigned int qrtr_wakeup_ms = CONFIG_QRTR_WAKEUP_MS;\n"
+                "module_param(qrtr_wakeup_ms, uint, 0644);\n"
+                "MODULE_PARM_DESC(qrtr_wakeup_ms, \"QRTR RX wakeup source hold duration in ms\");\n",
+            ),
+        ),
+        "Exposed qrtr_wakeup_ms module_param in net/qrtr/af_qrtr.c",
+    )
+
 
 def main():
     ap = argparse.ArgumentParser()
