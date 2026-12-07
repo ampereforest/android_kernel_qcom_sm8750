@@ -18,6 +18,7 @@
 #include <linux/psci.h>
 #include <linux/slab.h>
 #include <linux/string.h>
+#include <linux/workqueue.h>
 
 #include "cpuidle-psci.h"
 #include "dt_idle_genpd.h"
@@ -134,6 +135,23 @@ static void psci_cpuidle_domain_sync_state(struct device *dev)
 	psci_pd_allow_domain_state = true;
 }
 
+/*
+ * tarostream (dada): soc:psci has 18 CoreSight AMBA consumers that never bind
+ * on this port, so with fw_devlink.strict sync_state() never runs and every
+ * cluster/system power collapse is rejected with -EBUSY (Usage_D0=0,
+ * Rejected_D0>100k). CPUs attach at core_initcall time, long before this
+ * one-shot grace timer expires, so allowing domain states afterwards is safe.
+ */
+#define PSCI_PD_SYNC_GRACE_MS	30000
+static void psci_pd_sync_grace_fn(struct work_struct *work)
+{
+	if (psci_pd_allow_domain_state)
+		return;
+	psci_pd_allow_domain_state = true;
+	pr_info("sync_state grace expired, allowing CPU PM domain states\n");
+}
+static DECLARE_DELAYED_WORK(psci_pd_sync_grace_work, psci_pd_sync_grace_fn);
+
 static const struct of_device_id psci_of_match[] = {
 	{ .compatible = "arm,psci-1.0" },
 	{}
@@ -179,6 +197,8 @@ static int psci_cpuidle_domain_probe(struct platform_device *pdev)
 
 	pr_info("Initialized CPU PM domain topology using %s mode\n",
 		use_osi ? "OSI" : "PC");
+	schedule_delayed_work(&psci_pd_sync_grace_work,
+			      msecs_to_jiffies(PSCI_PD_SYNC_GRACE_MS));
 	return 0;
 
 remove_pd:
