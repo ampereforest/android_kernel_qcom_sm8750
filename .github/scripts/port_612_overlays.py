@@ -1323,12 +1323,11 @@ def patch_camera_icp_recovery(xiaomi_mods: Path):
             "\thw_mgr->icp_pc_flag = of_property_read_bool(np, \"icp_pc_en\");\n",
             "\thw_mgr->dev_pc_flag = of_property_read_bool(np, \"ipe_bps_pc_en\");\n"
             "\thw_mgr->icp_pc_flag = of_property_read_bool(np, \"icp_pc_en\");\n"
-            "\t/* Default interframe PC off on icp1/OFE while active (still 0 mW on close & debugfs-writable)\n"
-            "\t * to eliminate OFE pwr_status(5):pwr_ctrl(0) / CAMNOC_NRT 0x114/0x61/0x0 race windows. */\n"
-            "\tif (hw_mgr->hw_cap_mask & BIT(CAM_ICP_DEV_OFE)) {\n"
-            "\t\thw_mgr->dev_pc_flag = false;\n"
-            "\t\thw_mgr->icp_pc_flag = false;\n"
-            "\t}\n",
+            "\t/* Default OFE interframe PC off on icp1 while active (still 0 mW on close & debugfs-writable)\n"
+            "\t * to eliminate OFE pwr_status(5):pwr_ctrl(0) / CAMNOC_NRT 0x114/0x61/0x0 race windows.\n"
+            "\t * Keep icp_pc_flag stock (true) so cam_icp_mgr_hw_open() power-collapses icp1 cleanly at idle! */\n"
+            "\tif (hw_mgr->hw_cap_mask & BIT(CAM_ICP_DEV_OFE))\n"
+            "\t\thw_mgr->dev_pc_flag = false;\n",
         ),
     )
     for old, new in mgr_edits:
