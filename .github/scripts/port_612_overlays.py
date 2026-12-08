@@ -1318,6 +1318,18 @@ def patch_camera_icp_recovery(xiaomi_mods: Path):
             "\tCAM_INFO(CAM_ICP, \"[%s] FW download done successfully\",\n"
             "\t\thw_mgr->hw_mgr_name);\n",
         ),
+        (
+            "\thw_mgr->dev_pc_flag = of_property_read_bool(np, \"ipe_bps_pc_en\");\n"
+            "\thw_mgr->icp_pc_flag = of_property_read_bool(np, \"icp_pc_en\");\n",
+            "\thw_mgr->dev_pc_flag = of_property_read_bool(np, \"ipe_bps_pc_en\");\n"
+            "\thw_mgr->icp_pc_flag = of_property_read_bool(np, \"icp_pc_en\");\n"
+            "\t/* Default interframe PC off on icp1/OFE while active (still 0 mW on close & debugfs-writable)\n"
+            "\t * to eliminate OFE pwr_status(5):pwr_ctrl(0) / CAMNOC_NRT 0x114/0x61/0x0 race windows. */\n"
+            "\tif (hw_mgr->hw_cap_mask & BIT(CAM_ICP_DEV_OFE)) {\n"
+            "\t\thw_mgr->dev_pc_flag = false;\n"
+            "\t\thw_mgr->icp_pc_flag = false;\n"
+            "\t}\n",
+        ),
     )
     for old, new in mgr_edits:
         if mt.count(old) != 1:
@@ -2082,18 +2094,51 @@ def patch_sm8750_soc_stability(dodge_qcom: Path, dodge_mods: Path):
         "Restored arm-smmu.c qcom_iommu_generate_resv_regions() call for Xiaomi 6.6 IPA SMMU DT",
     )
 
-    # 10. Fix cam_cc_pll6 atomic cold-boot (missing ENABLE_IN_PREPARE) and
-    #     pin cam_cc_icp_1_clk_src to a single static 600 MHz PLL0 rate while active.
-    #     Even after removing 480 MHz (PLL6) in CI #58, dynamic 300 (PLL0_EVEN/2) <->
-    #     400 (PLL0_ODD/1) <-> 600 (PLL0_EVEN/1) MHz RCG mux+divider+VDD_MM transitions
-    #     during active ICP1/OFE traffic still triggered CAMNOC_NRT 0x114/0x61 ->
-    #     icp1 WDT bite -> pas_shutdown(50) hard resets (3/3 post-CI#58 minidumps at
-    #     +1.4..3.5s after camera open), whereas static-pinned icp1 passed 90/90 rounds
-    #     (p=5.4e-8). Single-entry 600 MHz PLL0_OUT_EVEN eliminates all runtime RCG/VDD
-    #     transitions while ICP1 runs and still gates completely off (0 mW) on camera close.
+    # 10. Harden CAMNOC_NRT / ICP0 / ICP1 / OFE / IPE / AHB / JPEG clocks in camcc-sun.c (0 mW idle):
+    #     - Add ENABLE_IN_PREPARE to cam_cc_pll1 (IPE, was 29 us IRQ-off cold-boot), cam_cc_pll2
+    #       (OFE, was 21 us IRQ-off cold-boot), and cam_cc_pll6 (was 25 us IRQ-off cold-boot);
+    #       all still power down to PLL_RESET_N=0 in clk_unprepare on camera close.
+    #       (pll3/4/5 use HW CRM ops and are left untouched.)
+    #     - Pin shared ftbl_cam_cc_icp_0_clk_src (both icp_0 and icp_1) to stock single static
+    #       600 MHz (P_CAM_CC_PLL0_OUT_MAIN / 2, VDD_LOW_L1) matching clk_lvl_control=6 (105/105 PASS).
+    #     - Remove PLL6 cross-PLL entries from slow_ahb (static 80 MHz PLL0_EVEN), fast_ahb
+    #       (300/400 MHz PLL0), and cre/jpeg (200/400/600 MHz PLL0) so active camera paths never
+    #       cross-switch PLL0<->PLL6 or stall ICP1/OFE AHB/AXI. (camnoc_rt_axi HW CRM vcd=8 untouched.)
     apply_edits(
         dodge_qcom / "drivers/clk/qcom/camcc-sun.c",
         (
+            (
+                "static struct clk_alpha_pll cam_cc_pll1 = {\n"
+                "\t.offset = 0x1000,\n"
+                "\t.vco_table = taycan_elu_vco,\n"
+                "\t.num_vco = ARRAY_SIZE(taycan_elu_vco),\n"
+                "\t.regs = clk_alpha_pll_regs[CLK_ALPHA_PLL_TYPE_TAYCAN_ELU],\n"
+                "\t.flags = DISABLE_TO_OFF,\n"
+                "\t.clkr = {\n",
+                "static struct clk_alpha_pll cam_cc_pll1 = {\n"
+                "\t.offset = 0x1000,\n"
+                "\t.vco_table = taycan_elu_vco,\n"
+                "\t.num_vco = ARRAY_SIZE(taycan_elu_vco),\n"
+                "\t.regs = clk_alpha_pll_regs[CLK_ALPHA_PLL_TYPE_TAYCAN_ELU],\n"
+                "\t.flags = ENABLE_IN_PREPARE | DISABLE_TO_OFF,\n"
+                "\t.clkr = {\n",
+            ),
+            (
+                "static struct clk_alpha_pll cam_cc_pll2 = {\n"
+                "\t.offset = 0x2000,\n"
+                "\t.vco_table = taycan_elu_vco,\n"
+                "\t.num_vco = ARRAY_SIZE(taycan_elu_vco),\n"
+                "\t.regs = clk_alpha_pll_regs[CLK_ALPHA_PLL_TYPE_TAYCAN_ELU],\n"
+                "\t.flags = DISABLE_TO_OFF,\n"
+                "\t.clkr = {\n",
+                "static struct clk_alpha_pll cam_cc_pll2 = {\n"
+                "\t.offset = 0x2000,\n"
+                "\t.vco_table = taycan_elu_vco,\n"
+                "\t.num_vco = ARRAY_SIZE(taycan_elu_vco),\n"
+                "\t.regs = clk_alpha_pll_regs[CLK_ALPHA_PLL_TYPE_TAYCAN_ELU],\n"
+                "\t.flags = ENABLE_IN_PREPARE | DISABLE_TO_OFF,\n"
+                "\t.clkr = {\n",
+            ),
             (
                 "static struct clk_alpha_pll cam_cc_pll6 = {\n"
                 "\t.offset = 0x6000,\n"
@@ -2111,25 +2156,60 @@ def patch_sm8750_soc_stability(dodge_qcom: Path, dodge_mods: Path):
                 "\t.clkr = {\n",
             ),
             (
-                "static struct clk_rcg2 cam_cc_icp_1_clk_src = {\n"
-                "\t.cmd_rcgr = 0x1123c,\n"
-                "\t.mnd_width = 0,\n"
-                "\t.hid_width = 5,\n"
-                "\t.parent_map = cam_cc_parent_map_0,\n"
-                "\t.freq_tbl = ftbl_cam_cc_icp_0_clk_src,\n",
-                "static const struct freq_tbl ftbl_cam_cc_icp_1_clk_src[] = {\n"
+                "static const struct freq_tbl ftbl_cam_cc_cre_clk_src[] = {\n"
+                "\tF(137142857, P_CAM_CC_PLL6_OUT_EVEN, 3.5, 0, 0),\n"
+                "\tF(200000000, P_CAM_CC_PLL0_OUT_ODD, 2, 0, 0),\n"
+                "\tF(400000000, P_CAM_CC_PLL0_OUT_ODD, 1, 0, 0),\n"
+                "\tF(480000000, P_CAM_CC_PLL6_OUT_EVEN, 1, 0, 0),\n"
                 "\tF(600000000, P_CAM_CC_PLL0_OUT_EVEN, 1, 0, 0),\n"
                 "\t{ }\n"
-                "};\n\n"
-                "static struct clk_rcg2 cam_cc_icp_1_clk_src = {\n"
-                "\t.cmd_rcgr = 0x1123c,\n"
-                "\t.mnd_width = 0,\n"
-                "\t.hid_width = 5,\n"
-                "\t.parent_map = cam_cc_parent_map_0,\n"
-                "\t.freq_tbl = ftbl_cam_cc_icp_1_clk_src,\n",
+                "};\n",
+                "static const struct freq_tbl ftbl_cam_cc_cre_clk_src[] = {\n"
+                "\tF(200000000, P_CAM_CC_PLL0_OUT_ODD, 2, 0, 0),\n"
+                "\tF(400000000, P_CAM_CC_PLL0_OUT_ODD, 1, 0, 0),\n"
+                "\tF(600000000, P_CAM_CC_PLL0_OUT_EVEN, 1, 0, 0),\n"
+                "\t{ }\n"
+                "};\n",
+            ),
+            (
+                "static const struct freq_tbl ftbl_cam_cc_fast_ahb_clk_src[] = {\n"
+                "\tF(213333333, P_CAM_CC_PLL6_OUT_ODD, 1.5, 0, 0),\n"
+                "\tF(300000000, P_CAM_CC_PLL0_OUT_EVEN, 2, 0, 0),\n"
+                "\tF(400000000, P_CAM_CC_PLL0_OUT_MAIN, 3, 0, 0),\n"
+                "\t{ }\n"
+                "};\n",
+                "static const struct freq_tbl ftbl_cam_cc_fast_ahb_clk_src[] = {\n"
+                "\tF(300000000, P_CAM_CC_PLL0_OUT_EVEN, 2, 0, 0),\n"
+                "\tF(400000000, P_CAM_CC_PLL0_OUT_MAIN, 3, 0, 0),\n"
+                "\t{ }\n"
+                "};\n",
+            ),
+            (
+                "static const struct freq_tbl ftbl_cam_cc_icp_0_clk_src[] = {\n"
+                "\tF(300000000, P_CAM_CC_PLL0_OUT_EVEN, 2, 0, 0),\n"
+                "\tF(400000000, P_CAM_CC_PLL0_OUT_ODD, 1, 0, 0),\n"
+                "\tF(480000000, P_CAM_CC_PLL6_OUT_EVEN, 1, 0, 0),\n"
+                "\tF(600000000, P_CAM_CC_PLL0_OUT_MAIN, 2, 0, 0),\n"
+                "\t{ }\n"
+                "};\n",
+                "static const struct freq_tbl ftbl_cam_cc_icp_0_clk_src[] = {\n"
+                "\tF(600000000, P_CAM_CC_PLL0_OUT_MAIN, 2, 0, 0),\n"
+                "\t{ }\n"
+                "};\n",
+            ),
+            (
+                "static const struct freq_tbl ftbl_cam_cc_slow_ahb_clk_src[] = {\n"
+                "\tF(56470588, P_CAM_CC_PLL6_OUT_EVEN, 8.5, 0, 0),\n"
+                "\tF(80000000, P_CAM_CC_PLL0_OUT_EVEN, 7.5, 0, 0),\n"
+                "\t{ }\n"
+                "};\n",
+                "static const struct freq_tbl ftbl_cam_cc_slow_ahb_clk_src[] = {\n"
+                "\tF(80000000, P_CAM_CC_PLL0_OUT_EVEN, 7.5, 0, 0),\n"
+                "\t{ }\n"
+                "};\n",
             ),
         ),
-        "Enabled ENABLE_IN_PREPARE on cam_cc_pll6 and pinned cam_cc_icp_1_clk_src to static 600 MHz PLL0",
+        "Hardened camcc-sun: ENABLE_IN_PREPARE on pll1/2/6, static 600M PLL0_MAIN/2 on icp0/1, PLL0-only AHB/CRE/JPEG",
     )
 
     # 11. Expose qrtr_wakeup_ms as a runtime-tunable module_param (default 200 ms via
