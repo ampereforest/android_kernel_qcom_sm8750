@@ -1337,6 +1337,7 @@ def patch_camera_icp_recovery(xiaomi_mods: Path):
     mgr_c.write_text(mt)
 
     # 4. cam_icp_soc_common.c: report actual applied hardware clock rate to ICP FW via HFI
+    #    and skip redundant HFI freq notifications when ICP already runs at the exact same rate.
     soc_c = cam / "drivers/cam_icp/icp_hw/icp_proc/icp_common/cam_icp_soc_common.c"
     st = soc_c.read_text(errors="replace")
     soc_old = (
@@ -1346,17 +1347,198 @@ def patch_camera_icp_recovery(xiaomi_mods: Path):
         "\thfi_send_freq_info(hfi_handle, clk_rate);\n"
     )
     soc_new = (
-        "\trc = cam_soc_util_set_src_clk_rate(soc_info, CAM_CLK_SW_CLIENT_IDX, clk_rate, 0);\n"
-        "\tif (rc)\n"
-        "\t\treturn rc;\n\n"
-        "\tif (soc_info->applied_src_clk_rates.sw_client)\n"
-        "\t\tclk_rate = soc_info->applied_src_clk_rates.sw_client;\n\n"
-        "\thfi_send_freq_info(hfi_handle, clk_rate);\n"
+        "\t{\n"
+        "\t\tunsigned long prev_rate = soc_info->applied_src_clk_rates.sw_client;\n\n"
+        "\t\trc = cam_soc_util_set_src_clk_rate(soc_info, CAM_CLK_SW_CLIENT_IDX, clk_rate, 0);\n"
+        "\t\tif (rc)\n"
+        "\t\t\treturn rc;\n\n"
+        "\t\tif (soc_info->applied_src_clk_rates.sw_client)\n"
+        "\t\t\tclk_rate = soc_info->applied_src_clk_rates.sw_client;\n\n"
+        "\t\tif (!prev_rate || prev_rate != (unsigned long)clk_rate)\n"
+        "\t\t\thfi_send_freq_info(hfi_handle, clk_rate);\n"
+        "\t}\n"
     )
     if st.count(soc_old) != 1:
         raise RuntimeError("cam_icp_soc_common.c source drift in cam_icp_soc_update_clk_rate")
     soc_c.write_text(st.replace(soc_old, soc_new, 1))
-    print("[overlay] Guarded camera-kernel ICP SAFEPIL FW coredump, recovery pr_emerg & applied-rate HFI parity")
+
+    # 5. cam_soc_util.c: default qcom,icp0/1 clk_level_override_high to SVSL1/NOMINAL (600 MHz,
+    #    debugfs-writable, matches v9.3 105/105 PASS clk_lvl_control proof), skip redundant dynamic
+    #    MMRM/CCF set_rate when already at exact rate, and clear cached rate on clock disable.
+    util_c = cam / "drivers/cam_utils/cam_soc_util.c"
+    ut = util_c.read_text(errors="replace")
+    util_edits = (
+        (
+            "\tif (strcmp(\"true\", clk_control_debugfs) == 0)\n"
+            "\t\tsoc_info->clk_control_enable = true;\n",
+            "\tif (strcmp(\"true\", clk_control_debugfs) == 0)\n"
+            "\t\tsoc_info->clk_control_enable = true;\n\n"
+            "\tif (soc_info->dev_name && strstr(soc_info->dev_name, \"qcom,icp\")) {\n"
+            "\t\tif (soc_info->clk_level_valid[CAM_SVSL1_VOTE])\n"
+            "\t\t\tsoc_info->clk_level_override_high = CAM_SVSL1_VOTE;\n"
+            "\t\telse if (soc_info->clk_level_valid[CAM_NOMINAL_VOTE])\n"
+            "\t\t\tsoc_info->clk_level_override_high = CAM_NOMINAL_VOTE;\n"
+            "\t}\n",
+        ),
+        (
+            "\trc = cam_soc_util_set_clk_rate(soc_info, clk,\n"
+            "\t\tsoc_info->clk_name[src_clk_idx], clk_rate_high,\n"
+            "\t\tCAM_IS_BIT_SET(soc_info->shared_clk_mask, src_clk_idx),\n"
+            "\t\ttrue, soc_info->clk_id[src_clk_idx],\n"
+            "\t\t&soc_info->applied_src_clk_rates.sw_client);\n",
+            "\tif (soc_info->dev_name && strstr(soc_info->dev_name, \"qcom,icp\") &&\n"
+            "\t\tsoc_info->applied_src_clk_rates.sw_client &&\n"
+            "\t\t(soc_info->applied_src_clk_rates.sw_client == clk_rate_high))\n"
+            "\t\tgoto end;\n\n"
+            "\trc = cam_soc_util_set_clk_rate(soc_info, clk,\n"
+            "\t\tsoc_info->clk_name[src_clk_idx], clk_rate_high,\n"
+            "\t\tCAM_IS_BIT_SET(soc_info->shared_clk_mask, src_clk_idx),\n"
+            "\t\ttrue, soc_info->clk_id[src_clk_idx],\n"
+            "\t\t&soc_info->applied_src_clk_rates.sw_client);\n",
+        ),
+        (
+            "\t\tif (disable_clocks)\n"
+            "\t\t\tcam_soc_util_clk_disable_default(soc_info, cesta_client_idx);\n",
+            "\t\tif (disable_clocks) {\n"
+            "\t\t\tcam_soc_util_clk_disable_default(soc_info, cesta_client_idx);\n"
+            "\t\t\tsoc_info->applied_src_clk_rates.sw_client = 0;\n"
+            "\t\t}\n",
+        ),
+    )
+    for old, new in util_edits:
+        if ut.count(old) != 1:
+            raise RuntimeError(f"cam_soc_util.c source drift: {old!r}")
+        ut = ut.replace(old, new, 1)
+    util_c.write_text(ut)
+
+    # 6. cam_cpas_hw.c: active-only (0.000 mW idle!) protection against v9.5 state_synced=1 races:
+    #    - Hold cpu_latency_qos (default 200 us, keeping WFI while blocking cluster-pd0/1/2 apps-pc
+    #      RPMh SLEEP-TCS flush mid-lens-switch) strictly while streamon_clients > 0.
+    #    - Floor active HLOS interconnect IB (default 400 MB/s) whenever ab > 0 (covers
+    #      qnm_camnoc_nrt_icp_sf ab=80000 ib=0 and qnm_camnoc_sf ib=0); idle (0,0) untouched.
+    #    - Floor active cam_ahb vote (default CAM_SVS_VOTE=4) whenever level > CAM_SUSPEND_VOTE;
+    #      idle suspend vote (0) untouched. All 3 knobs are runtime-tunable module_params.
+    cpas_hw_c = cam / "drivers/cam_cpas/cam_cpas_hw.c"
+    ct = cpas_hw_c.read_text(errors="replace")
+    cpas_hw_edits = (
+        (
+            "#include <linux/pm_opp.h>\n",
+            "#include <linux/pm_opp.h>\n#include <linux/pm_qos.h>\n",
+        ),
+        (
+            "static uint cam_min_camnoc_ib_bw;\n"
+            "module_param(cam_min_camnoc_ib_bw, uint, 0644);\n",
+            "static uint cam_min_camnoc_ib_bw;\n"
+            "module_param(cam_min_camnoc_ib_bw, uint, 0644);\n\n"
+            "static int cam_active_cpu_qos_us = 200;\n"
+            "module_param(cam_active_cpu_qos_us, int, 0644);\n"
+            "MODULE_PARM_DESC(cam_active_cpu_qos_us, \"CPU latency QoS (us) held only while CPAS active (-1=off)\");\n\n"
+            "static uint cam_min_active_hlos_ib_mbps = 400;\n"
+            "module_param(cam_min_active_hlos_ib_mbps, uint, 0644);\n"
+            "MODULE_PARM_DESC(cam_min_active_hlos_ib_mbps, \"Active-only HLOS IB floor (MB/s) when ab>0 (0=off)\");\n\n"
+            "static uint cam_min_active_ahb_level = CAM_SVS_VOTE;\n"
+            "module_param(cam_min_active_ahb_level, uint, 0644);\n"
+            "MODULE_PARM_DESC(cam_min_active_ahb_level, \"Active-only cam_ahb floor level when >0 (0=off)\");\n\n"
+            "static struct pm_qos_request cam_cpas_cpu_qos;\n"
+            "static bool cam_cpas_cpu_qos_init;\n\n"
+            "static void cam_cpas_set_active_cpu_qos(bool active)\n"
+            "{\n"
+            "\tif (active) {\n"
+            "\t\tif (!cam_cpas_cpu_qos_init) {\n"
+            "\t\t\tcpu_latency_qos_add_request(&cam_cpas_cpu_qos, PM_QOS_DEFAULT_VALUE);\n"
+            "\t\t\tcam_cpas_cpu_qos_init = true;\n"
+            "\t\t}\n"
+            "\t\tif (cam_active_cpu_qos_us >= 0)\n"
+            "\t\t\tcpu_latency_qos_update_request(&cam_cpas_cpu_qos, cam_active_cpu_qos_us);\n"
+            "\t} else if (cam_cpas_cpu_qos_init) {\n"
+            "\t\tcpu_latency_qos_update_request(&cam_cpas_cpu_qos, PM_QOS_DEFAULT_VALUE);\n"
+            "\t}\n"
+            "}\n",
+        ),
+        (
+            "\tif (level == bus_client->curr_vote_level)\n"
+            "\t\tgoto end;\n",
+            "\tif ((cam_min_active_ahb_level > CAM_SUSPEND_VOTE) &&\n"
+            "\t\t(level > CAM_SUSPEND_VOTE) &&\n"
+            "\t\t(level < cam_min_active_ahb_level) &&\n"
+            "\t\t(bus_client->common_data.num_usecases > 1)) {\n"
+            "\t\tunsigned int max_lvl = bus_client->common_data.num_usecases - 1;\n\n"
+            "\t\tlevel = (cam_min_active_ahb_level < max_lvl) ?\n"
+            "\t\t\tcam_min_active_ahb_level : max_lvl;\n"
+            "\t}\n\n"
+            "\tif (level == bus_client->curr_vote_level)\n"
+            "\t\tgoto end;\n",
+        ),
+        (
+            "\t\tif ((curr_vote->hlos_vote.ib > 0) &&\n"
+            "\t\t\t(curr_vote->hlos_vote.ib < CAM_CPAS_AXI_MIN_MNOC_IB_BW))\n"
+            "\t\t\tcurr_vote->hlos_vote.ib = CAM_CPAS_AXI_MIN_MNOC_IB_BW;\n"
+            "\t}\n",
+            "\t\tif ((curr_vote->hlos_vote.ib > 0) &&\n"
+            "\t\t\t(curr_vote->hlos_vote.ib < CAM_CPAS_AXI_MIN_MNOC_IB_BW))\n"
+            "\t\t\tcurr_vote->hlos_vote.ib = CAM_CPAS_AXI_MIN_MNOC_IB_BW;\n"
+            "\t}\n\n"
+            "\tif ((cam_min_active_hlos_ib_mbps > 0) && (curr_vote->hlos_vote.ab > 0)) {\n"
+            "\t\tuint64_t active_ib = (uint64_t)cam_min_active_hlos_ib_mbps * 1000000ULL;\n\n"
+            "\t\tif (curr_vote->hlos_vote.ib < active_ib)\n"
+            "\t\t\tcurr_vote->hlos_vote.ib = active_ib;\n"
+            "\t}\n",
+        ),
+        (
+            "\t\trc = cam_cpas_util_apply_default_axi_vote(cpas_hw, true);\n"
+            "\t\tif (rc)\n"
+            "\t\t\tgoto remove_ahb_vote;\n",
+            "\t\tcam_cpas_set_active_cpu_qos(true);\n\n"
+            "\t\trc = cam_cpas_util_apply_default_axi_vote(cpas_hw, true);\n"
+            "\t\tif (rc)\n"
+            "\t\t\tgoto remove_ahb_vote;\n",
+        ),
+        (
+            "remove_ahb_vote:\n"
+            "\tremove_ahb.type = CAM_VOTE_ABSOLUTE;\n",
+            "remove_ahb_vote:\n"
+            "\tif (cpas_core->streamon_clients == 0)\n"
+            "\t\tcam_cpas_set_active_cpu_qos(false);\n"
+            "\tremove_ahb.type = CAM_VOTE_ABSOLUTE;\n",
+        ),
+        (
+            "\t\tcpas_hw->hw_state = CAM_HW_STATE_POWER_DOWN;\n"
+            "\t}\n\n"
+            "\tahb_vote.type = CAM_VOTE_ABSOLUTE;\n",
+            "\t\tcpas_hw->hw_state = CAM_HW_STATE_POWER_DOWN;\n"
+            "\t\tcam_cpas_set_active_cpu_qos(false);\n"
+            "\t}\n\n"
+            "\tahb_vote.type = CAM_VOTE_ABSOLUTE;\n",
+        ),
+        (
+            "\tif (rc)\n"
+            "\t\tgoto done;\n\n"
+            "done:\n"
+            "\tmutex_unlock(&cpas_core->client_mutex[client_indx]);\n",
+            "\tif (rc)\n"
+            "\t\tgoto done;\n\n"
+            "done:\n"
+            "\tif (cpas_core->streamon_clients == 0)\n"
+            "\t\tcam_cpas_set_active_cpu_qos(false);\n"
+            "\tmutex_unlock(&cpas_core->client_mutex[client_indx]);\n",
+        ),
+        (
+            "\tcam_cpas_remove_sysfs(cpas_hw);\n"
+            "\tcam_cpas_util_axi_cleanup(cpas_core, &cpas_hw->soc_info);\n",
+            "\tif (cam_cpas_cpu_qos_init) {\n"
+            "\t\tcpu_latency_qos_remove_request(&cam_cpas_cpu_qos);\n"
+            "\t\tcam_cpas_cpu_qos_init = false;\n"
+            "\t}\n"
+            "\tcam_cpas_remove_sysfs(cpas_hw);\n"
+            "\tcam_cpas_util_axi_cleanup(cpas_core, &cpas_hw->soc_info);\n",
+        ),
+    )
+    for old, new in cpas_hw_edits:
+        if ct.count(old) != 1:
+            raise RuntimeError(f"cam_cpas_hw.c source drift: {old!r}")
+        ct = ct.replace(old, new, 1)
+    cpas_hw_c.write_text(ct)
+    print("[overlay] Guarded camera-kernel ICP recovery, HFI parity, ICP override & active-only CPAS QoS/ICC/AHB floors")
 
 
 def patch_qcom_wdt_diag(dodge_qcom: Path):
