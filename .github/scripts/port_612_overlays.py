@@ -1324,7 +1324,28 @@ def patch_camera_icp_recovery(xiaomi_mods: Path):
             raise RuntimeError(f"cam_icp_hw_mgr.c source drift: {old!r}")
         mt = mt.replace(old, new, 1)
     mgr_c.write_text(mt)
-    print("[overlay] Guarded camera-kernel ICP SAFEPIL FW coredump & added recovery pr_emerg breadcrumbs")
+
+    # 4. cam_icp_soc_common.c: report actual applied hardware clock rate to ICP FW via HFI
+    soc_c = cam / "drivers/cam_icp/icp_hw/icp_proc/icp_common/cam_icp_soc_common.c"
+    st = soc_c.read_text(errors="replace")
+    soc_old = (
+        "\trc = cam_soc_util_set_src_clk_rate(soc_info, CAM_CLK_SW_CLIENT_IDX, clk_rate, 0);\n"
+        "\tif (rc)\n"
+        "\t\treturn rc;\n\n"
+        "\thfi_send_freq_info(hfi_handle, clk_rate);\n"
+    )
+    soc_new = (
+        "\trc = cam_soc_util_set_src_clk_rate(soc_info, CAM_CLK_SW_CLIENT_IDX, clk_rate, 0);\n"
+        "\tif (rc)\n"
+        "\t\treturn rc;\n\n"
+        "\tif (soc_info->applied_src_clk_rates.sw_client)\n"
+        "\t\tclk_rate = soc_info->applied_src_clk_rates.sw_client;\n\n"
+        "\thfi_send_freq_info(hfi_handle, clk_rate);\n"
+    )
+    if st.count(soc_old) != 1:
+        raise RuntimeError("cam_icp_soc_common.c source drift in cam_icp_soc_update_clk_rate")
+    soc_c.write_text(st.replace(soc_old, soc_new, 1))
+    print("[overlay] Guarded camera-kernel ICP SAFEPIL FW coredump, recovery pr_emerg & applied-rate HFI parity")
 
 
 def patch_qcom_wdt_diag(dodge_qcom: Path):
@@ -2062,13 +2083,14 @@ def patch_sm8750_soc_stability(dodge_qcom: Path, dodge_mods: Path):
     )
 
     # 10. Fix cam_cc_pll6 atomic cold-boot (missing ENABLE_IN_PREPARE) and
-    #     remove cross-PLL PLL0<->PLL6 switching from cam_cc_icp_1_clk_src.
-    #     cam_cc_pll6 is a shared fixed-rate Taycan ELU PLL (like cam_cc_pll0)
-    #     with DISABLE_TO_OFF; without ENABLE_IN_PREPARE, clk_enable cold-boots
-    #     it out of PLL_RESET_N=0 inside spin_lock_irqsave without FMax vdd_mxc
-    #     calibration (~135x per camera burst). Giving cam_cc_icp_1_clk_src a
-    #     PLL0-only freq_tbl (300/400/600 MHz) keeps dynamic scaling while
-    #     eliminating PLL0<->PLL6 transitions on active ICP1/OFE traffic.
+    #     pin cam_cc_icp_1_clk_src to a single static 600 MHz PLL0 rate while active.
+    #     Even after removing 480 MHz (PLL6) in CI #58, dynamic 300 (PLL0_EVEN/2) <->
+    #     400 (PLL0_ODD/1) <-> 600 (PLL0_EVEN/1) MHz RCG mux+divider+VDD_MM transitions
+    #     during active ICP1/OFE traffic still triggered CAMNOC_NRT 0x114/0x61 ->
+    #     icp1 WDT bite -> pas_shutdown(50) hard resets (3/3 post-CI#58 minidumps at
+    #     +1.4..3.5s after camera open), whereas static-pinned icp1 passed 90/90 rounds
+    #     (p=5.4e-8). Single-entry 600 MHz PLL0_OUT_EVEN eliminates all runtime RCG/VDD
+    #     transitions while ICP1 runs and still gates completely off (0 mW) on camera close.
     apply_edits(
         dodge_qcom / "drivers/clk/qcom/camcc-sun.c",
         (
@@ -2096,8 +2118,6 @@ def patch_sm8750_soc_stability(dodge_qcom: Path, dodge_mods: Path):
                 "\t.parent_map = cam_cc_parent_map_0,\n"
                 "\t.freq_tbl = ftbl_cam_cc_icp_0_clk_src,\n",
                 "static const struct freq_tbl ftbl_cam_cc_icp_1_clk_src[] = {\n"
-                "\tF(300000000, P_CAM_CC_PLL0_OUT_EVEN, 2, 0, 0),\n"
-                "\tF(400000000, P_CAM_CC_PLL0_OUT_ODD, 1, 0, 0),\n"
                 "\tF(600000000, P_CAM_CC_PLL0_OUT_EVEN, 1, 0, 0),\n"
                 "\t{ }\n"
                 "};\n\n"
@@ -2109,7 +2129,7 @@ def patch_sm8750_soc_stability(dodge_qcom: Path, dodge_mods: Path):
                 "\t.freq_tbl = ftbl_cam_cc_icp_1_clk_src,\n",
             ),
         ),
-        "Enabled ENABLE_IN_PREPARE on cam_cc_pll6 and gave cam_cc_icp_1_clk_src a PLL0-only freq_tbl",
+        "Enabled ENABLE_IN_PREPARE on cam_cc_pll6 and pinned cam_cc_icp_1_clk_src to static 600 MHz PLL0",
     )
 
     # 11. Expose qrtr_wakeup_ms as a runtime-tunable module_param (default 200 ms via
