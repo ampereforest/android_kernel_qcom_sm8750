@@ -845,10 +845,10 @@ jobs:
           - flavor: sukisu
             display_name: SukiSU-Ultra
             repo: https://github.com/SukiSU-Ultra/SukiSU-Ultra.git
-            branch: builtin
-            commit: f9aa2fec23c3f4a06a935f69dc04cb85b261e7f3
+            branch: main
+            commit: 1439545f12bffe0263690ba862139b70ee5f20cf
             dir_name: SukiSU-Ultra
-            use_susfs: true
+            use_susfs: false
             apply_susfs_patch: false
           - flavor: kowsu
             display_name: KowSU

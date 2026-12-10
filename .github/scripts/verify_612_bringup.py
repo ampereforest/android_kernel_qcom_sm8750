@@ -89,7 +89,7 @@ FLAVOR_KCONFIGS = {
     ],
     "sukisu": [
         ("CONFIG_KSU", "y"),
-        ("CONFIG_KSU_SUSFS", "y"),
+        ("CONFIG_KSU_SUSFS", None),
         ("CONFIG_NOMOUNT", "y"),
     ],
     "kowsu": [
