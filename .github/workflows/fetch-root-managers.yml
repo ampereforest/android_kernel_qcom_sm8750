@@ -2,6 +2,11 @@ name: Fetch 6 Root Manager APKs (Fetch-Only, Zero Kernel Build)
 
 on:
   workflow_dispatch:
+  push:
+    branches:
+      - tarostream-6.12.120
+    paths:
+      - '.github/workflows/fetch-root-managers.yml'
 
 permissions:
   contents: read
