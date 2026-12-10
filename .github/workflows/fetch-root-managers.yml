@@ -1,0 +1,101 @@
+name: Fetch 6 Root Manager APKs (Fetch-Only, Zero Kernel Build)
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  fetch-managers:
+    name: Fetch Exact 6 Root Manager APKs (Match Run 48448888870)
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+
+    steps:
+      - name: Install unzip and python3
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq curl unzip zip
+
+      - name: Fetch All 6 Matching Root Manager APKs
+        run: |
+          set -euo pipefail
+          OUT="${GITHUB_WORKSPACE}/managers"
+          WORK="${RUNNER_TEMP}/mgr_work"
+          mkdir -p "$OUT" "$WORK"
+
+          fetch_file() {
+            local url="$1" dst="$2"
+            echo "Fetching: $url"
+            curl -fL --retry 4 --retry-delay 3 --connect-timeout 30 "$url" -o "$dst"
+            ls -lh "$dst"
+          }
+
+          # 1. KernelSU (tiann/KernelSU — matches dbb73665d103 / v3.3.1 release)
+          KSU_URL=$(curl -fsSL "https://api.github.com/repos/tiann/KernelSU/releases/latest" \
+            | python3 -c 'import json,sys; r=json.load(sys.stdin); print(next(a["browser_download_url"] for a in r["assets"] if a["name"].endswith("-release.apk")))')
+          fetch_file "$KSU_URL" "$OUT/KernelSU_$(basename "$KSU_URL" | sed 's/^KernelSU_//')"
+
+          # 2. BakaSU (Baka-SU/BakaSU — matches 99ff0a27ca54 run 46116730263 Manager-release APK 35289, fallback to latest release)
+          mkdir -p "$WORK/bakasu"
+          if curl -fL --retry 3 --connect-timeout 30 \
+              "https://nightly.link/Baka-SU/BakaSU/actions/runs/46116730263/Manager-release.zip" \
+              -o "$WORK/bakasu/mgr.zip" && unzip -oq "$WORK/bakasu/mgr.zip" -d "$WORK/bakasu/ext"; then
+            APK=$(find "$WORK/bakasu/ext" -name "*arm64-v8a*.apk" | head -n 1)
+            [ -n "$APK" ] || APK=$(find "$WORK/bakasu/ext" -name "*.apk" | head -n 1)
+            cp -f "$APK" "$OUT/BakaSU_$(basename "$APK")"
+          else
+            BAKA_URL=$(curl -fsSL "https://api.github.com/repos/Baka-SU/BakaSU/releases?per_page=5" \
+              | python3 -c 'import json,sys; rs=json.load(sys.stdin); print(next(a["browser_download_url"] for r in rs for a in r["assets"] if "arm64-v8a" in a["name"] and a["name"].endswith(".apk")))')
+            fetch_file "$BAKA_URL" "$OUT/BakaSU_$(basename "$BAKA_URL")"
+          fi
+
+          # 3. KernelSU-Next (KernelSU-Next/KernelSU-Next — matches dev-susfs 980cce07 / latest v3.4.x release)
+          KSUN_URL=$(curl -fsSL "https://api.github.com/repos/KernelSU-Next/KernelSU-Next/releases/latest" \
+            | python3 -c 'import json,sys; r=json.load(sys.stdin); print(next(a["browser_download_url"] for a in r["assets"] if a["name"].endswith("-release.apk") and "spoofed" not in a["name"]))')
+          fetch_file "$KSUN_URL" "$OUT/$(basename "$KSUN_URL")"
+
+          # 4. SukiSU-Ultra (SukiSU-Ultra/SukiSU-Ultra — matches main 1439545f / v3.0.0 Nova arm64-v8a release)
+          SUKI_URL=$(curl -fsSL "https://api.github.com/repos/SukiSU-Ultra/SukiSU-Ultra/releases/latest" \
+            | python3 -c 'import json,sys; r=json.load(sys.stdin); print(next(a["browser_download_url"] for a in r["assets"] if "arm64-v8a" in a["name"] and a["name"].endswith("-release.apk")))')
+          fetch_file "$SUKI_URL" "$OUT/$(basename "$SUKI_URL")"
+
+          # 5. KowSU (KOWX712/KernelSU — exact commit cc15fe01543d run 48029177757 manager.zip via nightly.link)
+          mkdir -p "$WORK/kowsu"
+          fetch_file "https://nightly.link/KOWX712/KernelSU/actions/runs/48029177757/manager.zip" "$WORK/kowsu/mgr.zip"
+          unzip -oq "$WORK/kowsu/mgr.zip" -d "$WORK/kowsu/ext"
+          KOW_APK=$(find "$WORK/kowsu/ext" -name "*release*.apk" | head -n 1)
+          [ -n "$KOW_APK" ] || KOW_APK=$(find "$WORK/kowsu/ext" -name "*.apk" | head -n 1)
+          cp -f "$KOW_APK" "$OUT/KowSU_$(basename "$KOW_APK")"
+
+          # 6. FinaSU (LyraVoid/FinaSU — matches master 28e15fd4 / v1.8.4 release)
+          FINA_URL=$(curl -fsSL "https://api.github.com/repos/LyraVoid/FinaSU/releases/latest" \
+            | python3 -c 'import json,sys; r=json.load(sys.stdin); print(next(a["browser_download_url"] for a in r["assets"] if a["name"].endswith("-release.apk")))')
+          fetch_file "$FINA_URL" "$OUT/$(basename "$FINA_URL")"
+
+      - name: Verify All 6 APKs & Generate SHA256SUMS
+        run: |
+          set -euo pipefail
+          cd "${GITHUB_WORKSPACE}/managers"
+          python3 - <<'PY'
+          import zipfile, pathlib, hashlib
+          apks = sorted(pathlib.Path(".").glob("*.apk"))
+          assert len(apks) == 6, f"Expected 6 APKs, got {len(apks)}: {[a.name for a in apks]}"
+          for a in apks:
+              with zipfile.ZipFile(a, "r") as z:
+                  names = set(z.namelist())
+                  assert "AndroidManifest.xml" in names, f"{a.name}: missing AndroidManifest.xml"
+                  assert any(n.endswith(".dex") for n in names), f"{a.name}: missing classes.dex"
+              sha = hashlib.sha256(a.read_bytes()).hexdigest()[:16]
+              print(f"  [OK] {a.name} ({a.stat().st_size:,} B, sha256={sha})")
+          PY
+          sha256sum *.apk > SHA256SUMS.txt
+          cat SHA256SUMS.txt
+
+      - name: Upload 6 Root Manager APKs Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: tarostream-6.12.120-root-managers-${{ github.run_number }}
+          path: managers/
+          retention-days: 14
