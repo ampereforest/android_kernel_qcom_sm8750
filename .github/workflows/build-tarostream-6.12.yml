@@ -946,6 +946,15 @@ jobs:
             (cd "$ROOT_DIR" && patch -p1 < "$PATCH")
           fi
 
+          # Fix Linux 6.12 out-of-tree (O=out_gki) KSU_KERNEL_DIR double-prefix bug ($(src) already starts with '../')
+          if [ -f "$ROOT_DIR/kernel/Kbuild" ]; then
+            sed -i 's|KSU_KERNEL_DIR := \$(srctree)/\$(src)|KSU_KERNEL_DIR := $(realpath $(dir $(abspath $(lastword $(MAKEFILE_LIST)))))|g' "$ROOT_DIR/kernel/Kbuild"
+            if grep -q 'KSU_KERNEL_DIR' "$ROOT_DIR/kernel/Kbuild"; then
+              echo "Patched KSU_KERNEL_DIR in $ROOT_DIR/kernel/Kbuild:"
+              grep -n 'KSU_KERNEL_DIR' "$ROOT_DIR/kernel/Kbuild" | head -n 6
+            fi
+          fi
+
           # Soften KernelSU-Next mrproper Kbuild guard (per WildKernels root-setup)
           if [ "$FLAVOR" = "ksun" ] && [ -f "$ROOT_DIR/kernel/Kbuild" ]; then
             sed -i 's/$(error "KernelSU requires either CONFIG_KPROBES=y or CONFIG_KSU_SUSFS=y")/$(warning "KernelSU requires either CONFIG_KPROBES=y or CONFIG_KSU_SUSFS=y")/' "$ROOT_DIR/kernel/Kbuild" || true
