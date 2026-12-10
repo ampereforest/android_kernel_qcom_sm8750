@@ -77,6 +77,31 @@ FLAVOR_KCONFIGS = {
         ("CONFIG_KSU_SUSFS", None),
         ("CONFIG_NOMOUNT", None),
     ],
+    "kernelsu": [
+        ("CONFIG_KSU", "y"),
+        ("CONFIG_KSU_SUSFS", "y"),
+        ("CONFIG_NOMOUNT", "y"),
+    ],
+    "ksun": [
+        ("CONFIG_KSU", "y"),
+        ("CONFIG_KSU_SUSFS", "y"),
+        ("CONFIG_NOMOUNT", "y"),
+    ],
+    "sukisu": [
+        ("CONFIG_KSU", "y"),
+        ("CONFIG_KSU_SUSFS", "y"),
+        ("CONFIG_NOMOUNT", "y"),
+    ],
+    "kowsu": [
+        ("CONFIG_KSU", "y"),
+        ("CONFIG_KSU_SUSFS", None),
+        ("CONFIG_NOMOUNT", "y"),
+    ],
+    "finasu": [
+        ("CONFIG_KSU", "y"),
+        ("CONFIG_KSU_SUSFS", "y"),
+        ("CONFIG_NOMOUNT", "y"),
+    ],
 }
 
 # Strict ARM64 FP/NEON/SVE register operand regex (only matches actual register tokens,
@@ -217,7 +242,11 @@ def main():
     ap.add_argument("--llvm-objdump", default="llvm-objdump")
     ap.add_argument("--llvm-nm", default="llvm-nm")
     ap.add_argument("--llvm-objcopy", default="llvm-objcopy")
-    ap.add_argument("--flavor", choices=["bakasu", "clean-droidspaces"], default="bakasu")
+    ap.add_argument(
+        "--flavor",
+        choices=["bakasu", "clean-droidspaces", "kernelsu", "ksun", "sukisu", "kowsu", "finasu"],
+        default="bakasu",
+    )
     ap.add_argument("--gki-only", action="store_true", help="Skip OOT ColorOS bridge presence check (for GKI-only variant job)")
     ap.add_argument("--report", required=True, type=Path)
     args = ap.parse_args()

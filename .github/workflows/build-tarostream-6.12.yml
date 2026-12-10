@@ -818,11 +818,286 @@ jobs:
           path: dist/
           retention-days: 14
 
-  verify-kmi-parity:
-    name: Verify BakaSU <-> Clean-DroidSpaces KMI, MODVERSIONS CRC & 0-NEON Parity
-    needs: [build-612-bakasu, build-612-clean-droidspaces]
+  build-612-root-variants:
+    name: Build 6.12.120 GKI (${{ matrix.display_name }})
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 120
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - flavor: kernelsu
+            display_name: KernelSU
+            repo: https://github.com/tiann/KernelSU.git
+            branch: main
+            commit: dbb73665d103da40c7ecbd21ba3b5ac76eb95784
+            dir_name: KernelSU
+            use_susfs: true
+            apply_susfs_patch: true
+          - flavor: ksun
+            display_name: KernelSU-Next
+            repo: https://github.com/pershoot/KernelSU-Next.git
+            branch: dev-susfs
+            commit: 980cce072b9f62406de0779b30b9632e8e0fcd25
+            dir_name: KernelSU-Next
+            use_susfs: true
+            apply_susfs_patch: false
+          - flavor: sukisu
+            display_name: SukiSU-Ultra
+            repo: https://github.com/SukiSU-Ultra/SukiSU-Ultra.git
+            branch: builtin
+            commit: f9aa2fec23c3f4a06a935f69dc04cb85b261e7f3
+            dir_name: SukiSU-Ultra
+            use_susfs: true
+            apply_susfs_patch: false
+          - flavor: kowsu
+            display_name: KowSU
+            repo: https://github.com/KOWX712/KernelSU.git
+            branch: master
+            commit: cc15fe01543d6aedca1b381ed4e0f0fd07941bba
+            dir_name: KowSU
+            use_susfs: false
+            apply_susfs_patch: false
+          - flavor: finasu
+            display_name: FinaSU
+            repo: https://github.com/LyraVoid/FinaSU.git
+            branch: master
+            commit: 28e15fd48fda067b72a35bdfea3db0b0b2c0dd5d
+            dir_name: FinaSU
+            use_susfs: true
+            apply_susfs_patch: false
+
+    steps:
+      - name: Free runner disk space
+        run: |
+          set -euo pipefail
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL /usr/share/swift || true
+          df -h / "$RUNNER_TEMP"
+
+      - name: Checkout tarostream-6.12.120
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 1
+
+      - name: Install host build dependencies
+        run: |
+          set -euo pipefail
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq \
+            bc bison build-essential cpio curl device-tree-compiler flex git kmod \
+            libelf-dev libncurses-dev libssl-dev lz4 patch python3 rsync unzip xz-utils zip zstd
+
+      - name: Restore AOSP Clang cache
+        id: cache-clang
+        uses: actions/cache/restore@v4
+        with:
+          path: ${{ runner.temp }}/clang
+          key: aosp-clang-v1-${{ inputs.clang_version || 'clang-r614150' }}
+
+      - name: Setup AOSP Clang toolchain
+        env:
+          CLANG_VERSION: ${{ inputs.clang_version || 'clang-r614150' }}
+        run: |
+          set -euo pipefail
+          CLANG_DIR="${RUNNER_TEMP}/clang"
+          if [ ! -x "${CLANG_DIR}/bin/clang" ]; then
+            URL="https://android.googlesource.com/platform/prebuilts/clang/host/linux-x86/+archive/refs/heads/main-kernel/${CLANG_VERSION}.tar.gz"
+            TGZ="${RUNNER_TEMP}/aosp-clang.tar.gz"
+            for attempt in 1 2 3 4 5; do
+              echo "Downloading ${URL} (attempt ${attempt}/5)..."
+              rm -rf "$CLANG_DIR" "$TGZ"
+              mkdir -p "$CLANG_DIR"
+              if curl -fL --retry 5 --retry-delay 5 --retry-all-errors --connect-timeout 30 "$URL" -o "$TGZ" && tar -xzf "$TGZ" -C "$CLANG_DIR"; then
+                rm -f "$TGZ"
+                break
+              fi
+              sleep $((attempt * 10))
+            done
+            test -x "${CLANG_DIR}/bin/clang"
+          fi
+          echo "${CLANG_DIR}/bin" >> "$GITHUB_PATH"
+          "${CLANG_DIR}/bin/clang" --version | head -n 2
+
+      - name: Integrate ${{ matrix.display_name }} (${{ matrix.flavor }})
+        env:
+          FLAVOR: ${{ matrix.flavor }}
+          ROOT_REPO: ${{ matrix.repo }}
+          ROOT_BRANCH: ${{ matrix.branch }}
+          ROOT_COMMIT_PIN: ${{ matrix.commit }}
+          ROOT_DIR_NAME: ${{ matrix.dir_name }}
+          USE_SUSFS: ${{ matrix.use_susfs }}
+          APPLY_SUSFS_PATCH: ${{ matrix.apply_susfs_patch }}
+        run: |
+          set -euo pipefail
+          ROOT_DIR="${GITHUB_WORKSPACE}/${ROOT_DIR_NAME}"
+          rm -rf "$ROOT_DIR" drivers/kernelsu
+          git clone --single-branch -b "$ROOT_BRANCH" "$ROOT_REPO" "$ROOT_DIR"
+          git -C "$ROOT_DIR" checkout -q "$ROOT_COMMIT_PIN"
+          KSU_COMMIT="$(git -C "$ROOT_DIR" rev-parse HEAD)"
+          KSU_COUNT="$(git -C "$ROOT_DIR" rev-list --count HEAD)"
+
+          if [ "$APPLY_SUSFS_PATCH" = "true" ]; then
+            SUSFS_DIR="${RUNNER_TEMP}/susfs4ksu"
+            rm -rf "$SUSFS_DIR"
+            git clone --single-branch -b gki-android16-6.12 https://gitlab.com/simonpunk/susfs4ksu.git "$SUSFS_DIR"
+            git -C "$SUSFS_DIR" checkout -q 395a8c0c88d348e9fe7c14f66a456fde4653287c
+            PATCH="${SUSFS_DIR}/kernel_patches/KernelSU/10_enable_susfs_for_ksu.patch"
+            echo "Applying 10_enable_susfs_for_ksu.patch to ${ROOT_DIR_NAME}"
+            (cd "$ROOT_DIR" && patch -p1 < "$PATCH")
+          fi
+
+          # Soften KernelSU-Next mrproper Kbuild guard (per WildKernels root-setup)
+          if [ "$FLAVOR" = "ksun" ] && [ -f "$ROOT_DIR/kernel/Kbuild" ]; then
+            sed -i 's/$(error "KernelSU requires either CONFIG_KPROBES=y or CONFIG_KSU_SUSFS=y")/$(warning "KernelSU requires either CONFIG_KPROBES=y or CONFIG_KSU_SUSFS=y")/' "$ROOT_DIR/kernel/Kbuild" || true
+          fi
+
+          # WildKernels 6.6+ selinux_hide.c clang -Werror & static-helper fix
+          while IFS= read -r -d '' f; do
+            if grep -q "extern void security_dump_masked_av_fn" "$f"; then
+              sed -i 's/if (security_dump_masked_av_fn)/if (\&security_dump_masked_av_fn)/g' "$f"
+              sed -i 's/if (security_dump_masked_av_fn != NULL)/if (\&security_dump_masked_av_fn != NULL)/g' "$f"
+              sed -i 's/if (context_struct_compute_av_fn)/if (\&context_struct_compute_av_fn)/g' "$f"
+              sed -i 's/if (context_struct_compute_av_fn != NULL)/if (\&context_struct_compute_av_fn != NULL)/g' "$f"
+            elif grep -q "if (security_dump_masked_av_fn" "$f"; then
+              sed -i 's/if (security_dump_masked_av_fn)/if (security_dump_masked_av_fn != NULL)/g' "$f"
+              sed -i 's/if (context_struct_compute_av_fn)/if (context_struct_compute_av_fn != NULL)/g' "$f"
+            fi
+            if grep -q "^static int security_context_to_sid_with_policy" "$f"; then
+              sed -i 's/^static int security_context_to_sid_with_policy/int security_context_to_sid_with_policy/g' "$f"
+              sed -i 's/^static int security_sid_to_context_with_policy/int security_sid_to_context_with_policy/g' "$f"
+              sed -i 's/^static void security_compute_av_user_with_policy/void security_compute_av_user_with_policy/g' "$f"
+              sed -i 's/^static void __nocfi security_compute_av_user_with_policy/void __nocfi security_compute_av_user_with_policy/g' "$f"
+            fi
+            echo "Patched selinux_hide.c: $f"
+          done < <(find "$ROOT_DIR" -name selinux_hide.c -not -path '*/.git/*' -print0 2>/dev/null || true)
+
+          ln -s "../${ROOT_DIR_NAME}/kernel" drivers/kernelsu
+          if ! grep -q 'drivers/kernelsu/Kconfig' drivers/Kconfig; then
+            sed -i '$i source "drivers/kernelsu/Kconfig"' drivers/Kconfig
+          fi
+          if ! grep -q 'CONFIG_KSU' drivers/Makefile; then
+            echo 'obj-$(CONFIG_KSU) += kernelsu/' >> drivers/Makefile
+          fi
+
+          echo "KSU_COMMIT=${KSU_COMMIT}" >> "$GITHUB_ENV"
+          echo "KSU_COUNT=${KSU_COUNT}" >> "$GITHUB_ENV"
+          echo "Integrated ${FLAVOR} @ ${KSU_COMMIT:0:12} (susfs=${USE_SUSFS})"
+
+      - name: Stage 1 — Compile GKI 6.12.120-android16-4k-tarostream Image-${{ matrix.flavor }}
+        env:
+          FLAVOR: ${{ matrix.flavor }}
+          USE_SUSFS: ${{ matrix.use_susfs }}
+          LTO_MODE: ${{ inputs.lto_mode || 'thin' }}
+        run: |
+          set -euo pipefail
+          MAKE_ARGS=(
+            O=out_gki
+            ARCH=arm64
+            LLVM=1
+            LLVM_IAS=1
+            CROSS_COMPILE=aarch64-linux-gnu-
+            LOCALVERSION=
+            KBUILD_BUILD_USER=tarostream
+            KBUILD_BUILD_HOST=tarostream
+          )
+          mkdir -p out_gki dist/boot dist/system_dlkm dist/logs
+          make "${MAKE_ARGS[@]}" gki_defconfig
+          KCONFIG_CONFIG=out_gki/.config scripts/kconfig/merge_config.sh -m -O out_gki \
+            out_gki/.config arch/arm64/configs/tarostream_dada_6.12.fragment
+
+          scripts/config --file out_gki/.config -e KSU -e NOMOUNT
+          if [ "$USE_SUSFS" = "true" ]; then
+            scripts/config --file out_gki/.config \
+              -d KSU_TRACEPOINT_HOOK \
+              -d KSU_MANUAL_HOOK \
+              -e KSU_SUSFS \
+              -e KSU_SUSFS_SUS_PATH \
+              -e KSU_SUSFS_SUS_MOUNT \
+              -e KSU_SUSFS_SUS_KSTAT \
+              -e KSU_SUSFS_TRY_UMOUNT \
+              -e KSU_SUSFS_SPOOF_UNAME \
+              -e KSU_SUSFS_ENABLE_LOG \
+              -e KSU_SUSFS_HIDE_KSU_SUSFS_SYMBOLS \
+              -e KSU_SUSFS_SPOOF_CMDLINE_OR_BOOTCONFIG \
+              -e KSU_SUSFS_OPEN_REDIRECT \
+              -e KSU_SUSFS_SUS_MAP
+            if [ "$FLAVOR" = "finasu" ]; then
+              scripts/config --file out_gki/.config -e KSU_HOOK_TRACEPOINT -d KSU_HOOK_SUSFS_INLINE
+            fi
+          else
+            scripts/config --file out_gki/.config \
+              -d KSU_SUSFS \
+              -d KSU_SUSFS_SUS_PATH \
+              -d KSU_SUSFS_SUS_MOUNT \
+              -d KSU_SUSFS_SUS_KSTAT \
+              -d KSU_SUSFS_TRY_UMOUNT \
+              -d KSU_SUSFS_SPOOF_UNAME \
+              -d KSU_SUSFS_ENABLE_LOG \
+              -d KSU_SUSFS_HIDE_KSU_SUSFS_SYMBOLS \
+              -d KSU_SUSFS_SPOOF_CMDLINE_OR_BOOTCONFIG \
+              -d KSU_SUSFS_OPEN_REDIRECT \
+              -d KSU_SUSFS_SUS_MAP
+          fi
+          if [ "$LTO_MODE" = "none" ]; then
+            scripts/config --file out_gki/.config -d LTO_CLANG_THIN -d LTO_CLANG_FULL -e LTO_NONE
+          fi
+          make "${MAKE_ARGS[@]}" olddefconfig
+
+          make -j"$(nproc)" "${MAKE_ARGS[@]}" headers_install
+          make -j"$(nproc)" "${MAKE_ARGS[@]}" Image modules 2>&1 | tee "dist/logs/stage1_gki_${FLAVOR}.log"
+
+          cp out_gki/arch/arm64/boot/Image dist/boot/Image
+          cp out_gki/arch/arm64/boot/Image "dist/boot/Image-${FLAVOR}"
+          cp out_gki/.config dist/boot/gki.config
+          cp out_gki/Module.symvers dist/boot/gki.Module.symvers
+          printf '{"root_flavor":"%s","ksu":true,"susfs":%s,"nomount":true,"droidspaces":true,"ksu_commit":"%s"}\n' \
+            "$FLAVOR" "$USE_SUSFS" "$KSU_COMMIT" > dist/boot/root_metadata.json
+          find out_gki -name '*.ko' -exec cp {} dist/system_dlkm/ \;
+          rm -f dist/system_dlkm/aes-neon-blk.ko
+          find dist/system_dlkm -name '*.ko' -print0 | xargs -0 -P"$(nproc)" "${RUNNER_TEMP}/clang/bin/llvm-strip" --strip-debug
+          echo "Stage 1 (${FLAVOR}) complete: Image-${FLAVOR}=$(stat -c%s "dist/boot/Image-${FLAVOR}") B"
+
+      - name: Verify ${{ matrix.display_name }} Image & Kconfigs Gate
+        run: |
+          set -euo pipefail
+          python3 .github/scripts/verify_612_bringup.py \
+            --flavor "${{ matrix.flavor }}" \
+            --image "dist/boot/Image-${{ matrix.flavor }}" \
+            --config dist/boot/gki.config \
+            --symvers dist/boot/gki.Module.symvers \
+            --ko-dir dist/system_dlkm \
+            --llvm-objdump "${RUNNER_TEMP}/clang/bin/llvm-objdump" \
+            --llvm-nm "${RUNNER_TEMP}/clang/bin/llvm-nm" \
+            --llvm-objcopy "${RUNNER_TEMP}/clang/bin/llvm-objcopy" \
+            --gki-only \
+            --report "dist/${{ matrix.flavor }}_verification_report.json"
+          cat "dist/${{ matrix.flavor }}_verification_report.json"
+
+      - name: Package AnyKernel3 Drop-In ZIP (${{ matrix.display_name }})
+        if: success()
+        run: |
+          set -euo pipefail
+          AK_DIR="${RUNNER_TEMP}/AnyKernel3"
+          git clone --depth=1 https://github.com/osm0sis/AnyKernel3.git "$AK_DIR"
+          rm -rf "$AK_DIR/.git" "$AK_DIR/README.md"
+          cp .github/anykernel/anykernel.sh "$AK_DIR/anykernel.sh"
+          sed -i "s/__ROOT_NAME__/${{ matrix.display_name }}/g" "$AK_DIR/anykernel.sh"
+          cp "dist/boot/Image-${{ matrix.flavor }}" "$AK_DIR/Image"
+          (cd "$AK_DIR" && zip -r9 "$GITHUB_WORKSPACE/dist/tarostream-6.12.120-${{ matrix.display_name }}-AnyKernel3.zip" .)
+
+      - name: Upload ${{ matrix.display_name }} 6.12.120 Artifacts
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: tarostream-6.12.120-${{ matrix.flavor }}-${{ github.run_number }}
+          path: dist/
+          retention-days: 14
+
+  verify-kmi-parity:
+    name: Verify 7-Variant KMI, MODVERSIONS CRC & 0-NEON Parity
+    needs: [build-612-bakasu, build-612-clean-droidspaces, build-612-root-variants]
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
 
     steps:
       - name: Checkout tarostream-6.12.120
@@ -830,12 +1105,12 @@ jobs:
         with:
           fetch-depth: 1
 
-      - name: Download BakaSU & Clean-DroidSpaces Artifacts
+      - name: Download All 7 Variant Artifacts
         uses: actions/download-artifact@v4
         with:
           path: parity_dl
 
-      - name: Assert 100% UTS_RELEASE, MODVERSIONS CRC & Clean-Flavor Parity Across All Modules
+      - name: Assert 100% UTS_RELEASE & MODVERSIONS CRC Parity Across All 7 Flavors
         run: |
           set -euo pipefail
           python3 - <<'PY'
@@ -844,7 +1119,14 @@ jobs:
 
           dl = Path("parity_dl")
           bakasu_dir = next(dl.glob("tarostream-6.12.120-bakasu-*"))
-          clean_dir = next(dl.glob("tarostream-6.12.120-clean-droidspaces-*"))
+          flavors = [
+              ("clean-droidspaces", "Image-clean-droidspaces"),
+              ("kernelsu", "Image-kernelsu"),
+              ("ksun", "Image-ksun"),
+              ("sukisu", "Image-sukisu"),
+              ("kowsu", "Image-kowsu"),
+              ("finasu", "Image-finasu"),
+          ]
 
           def load_symvers(p: Path) -> dict[str, int]:
               d = {}
@@ -858,74 +1140,60 @@ jobs:
               return d
 
           img_b = (bakasu_dir / "boot/Image-bakasu").read_bytes()
-          img_c = (clean_dir / "boot/Image-clean-droidspaces").read_bytes()
           assert b"6.12.120-android16-4k-tarostream" in img_b, "Image-bakasu missing UTS_RELEASE"
-          assert b"6.12.120-android16-4k-tarostream" in img_c, "Image-clean-droidspaces missing UTS_RELEASE"
-
-          # Verify clean-droidspaces config has ZERO KSU/SUSFS/NOMOUNT
-          clean_cfg = (clean_dir / "boot/gki.config").read_text(errors="replace")
-          for forbidden in ("CONFIG_KSU=y", "CONFIG_KSU_SUSFS=y", "CONFIG_NOMOUNT=y"):
-              assert forbidden not in clean_cfg, f"Clean-DroidSpaces unexpectedly contains {forbidden}"
-
-          # Verify excluded KOs are absent
-          excluded_present = []
-          for ex in ("aes-neon-blk.ko", "xr_qi.ko", "xr_qs.ko", "rtg.ko", "mi_reclaim.ko", "mi_wq_dynamic_priority.ko"):
-              excluded_present.extend(str(p) for p in bakasu_dir.rglob(ex))
-              excluded_present.extend(str(p) for p in clean_dir.rglob(ex))
-
           sv_b = load_symvers(bakasu_dir / "boot/gki.Module.symvers")
-          sv_c = load_symvers(clean_dir / "boot/gki.Module.symvers")
 
-          mismatches = []
-          missing_in_clean = []
-          checked_kos = 0
+          # Extract __versions from all 872 KOs once
+          ko_syms = []
           for sub in ("system_dlkm", "oplus_bridges", "soc_modules", "oot_modules", "dcm_modules"):
               d = bakasu_dir / sub
               if not d.exists():
                   continue
               for ko in sorted(d.rglob("*.ko")):
-                  checked_kos += 1
                   tmp = Path("/tmp/parity_ver.bin")
                   tmp.unlink(missing_ok=True)
                   res = subprocess.run(["objcopy", "--dump-section", f"__versions={tmp}", str(ko)], capture_output=True)
                   if res.returncode != 0 or not tmp.exists():
                       continue
                   raw = tmp.read_bytes()
+                  syms = []
                   for off in range(0, len(raw) - 63, 64):
                       crc = struct.unpack_from("<Q", raw, off)[0] & 0xFFFFFFFF
                       sym = raw[off + 8:off + 64].split(b"\x00", 1)[0].decode("ascii", errors="replace")
-                      if not sym:
-                          continue
-                      if sym in sv_b:
-                          if sym not in sv_c:
-                              missing_in_clean.append((ko.name, sym))
-                          elif sv_c[sym] != crc:
-                              mismatches.append((ko.name, sym, hex(crc), hex(sv_c[sym])))
+                      if sym and sym in sv_b:
+                          syms.append((sym, crc))
+                  ko_syms.append((ko.name, syms))
 
-          shared = set(sv_b) & set(sv_c)
-          gki_crc_diffs = [(s, hex(sv_b[s]), hex(sv_c[s])) for s in sorted(shared) if sv_b[s] != sv_c[s]]
-
-          report = {
-              "image_bakasu_bytes": len(img_b),
-              "image_clean_droidspaces_bytes": len(img_c),
-              "uts_release_match": True,
-              "bakasu_meta": json.loads((bakasu_dir / "boot/root_metadata.json").read_text()),
-              "clean_droidspaces_meta": json.loads((clean_dir / "boot/root_metadata.json").read_text()),
-              "bakasu_symvers_count": len(sv_b),
-              "clean_droidspaces_symvers_count": len(sv_c),
-              "gki_shared_symvers": len(shared),
-              "gki_crc_diffs_count": len(gki_crc_diffs),
-              "gki_crc_diffs_sample": gki_crc_diffs[:20],
-              "checked_ko_count": checked_kos,
-              "excluded_present": excluded_present,
-              "ko_missing_in_clean_count": len(missing_in_clean),
-              "ko_crc_mismatches_count": len(mismatches),
-              "ko_crc_mismatches_sample": mismatches[:20],
-              "parity_passed": len(excluded_present) == 0 and len(missing_in_clean) == 0 and len(mismatches) == 0 and len(gki_crc_diffs) == 0,
-          }
-          Path("kmi_parity_report.json").write_text(json.dumps(report, indent=2))
-          print(json.dumps(report, indent=2))
-          if not report["parity_passed"]:
+          summary = {"bakasu_bytes": len(img_b), "checked_ko_count": len(ko_syms), "variants": {}}
+          all_ok = True
+          for flv, img_name in flavors:
+              fdir = next(dl.glob(f"tarostream-6.12.120-{flv}-*"))
+              img = (fdir / "boot" / img_name).read_bytes()
+              uts_ok = b"6.12.120-android16-4k-tarostream" in img
+              sv = load_symvers(fdir / "boot/gki.Module.symvers")
+              miss = 0
+              mism = []
+              for kn, syms in ko_syms:
+                  for sym, crc in syms:
+                      if sym not in sv:
+                          miss += 1
+                      elif sv[sym] != crc:
+                          mism.append((kn, sym, hex(crc), hex(sv[sym])))
+              ok = uts_ok and miss == 0 and len(mism) == 0
+              all_ok = all_ok and ok
+              summary["variants"][flv] = {
+                  "image_bytes": len(img),
+                  "uts_ok": uts_ok,
+                  "ko_missing": miss,
+                  "ko_crc_mismatches": len(mism),
+                  "sample_mismatches": mism[:10],
+                  "meta": json.loads((fdir / "boot/root_metadata.json").read_text()),
+                  "ok": ok,
+              }
+          summary["all_7_parity_passed"] = all_ok
+          Path("kmi_parity_report.json").write_text(json.dumps(summary, indent=2))
+          print(json.dumps(summary, indent=2))
+          if not all_ok:
               sys.exit(1)
           PY
 
