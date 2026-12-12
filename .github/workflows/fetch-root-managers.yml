@@ -1,4 +1,4 @@
-name: Fetch 6 Root Manager APKs (Fetch-Only, Zero Kernel Build)
+name: Fetch Latest CI Manager APKs (All 7 Variants, Fetch-Only)
 
 on:
   workflow_dispatch:
@@ -12,95 +12,182 @@ permissions:
   contents: read
 
 jobs:
-  fetch-managers:
-    name: Fetch Exact 6 Root Manager APKs (Match Run 48448888870)
+  fetch-ci-managers:
+    name: Fetch Latest CI Manager APKs (All 7 Variants, Zero Kernel Build)
     runs-on: ubuntu-latest
     timeout-minutes: 15
 
     steps:
-      - name: Install unzip and python3
+      - name: Install tools
         run: |
           sudo apt-get update -qq
           sudo apt-get install -y -qq curl unzip zip
 
-      - name: Fetch All 6 Matching Root Manager APKs
+      - name: Fetch Latest CI Manager APKs for All 7 Variants
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           set -euo pipefail
-          OUT="${GITHUB_WORKSPACE}/managers"
-          WORK="${RUNNER_TEMP}/mgr_work"
-          mkdir -p "$OUT" "$WORK"
-
-          fetch_file() {
-            local url="$1" dst="$2"
-            echo "Fetching: $url"
-            curl -fL --retry 4 --retry-delay 3 --connect-timeout 30 "$url" -o "$dst"
-            ls -lh "$dst"
-          }
-
-          # 1. KernelSU (tiann/KernelSU — matches dbb73665d103 / v3.3.1 release)
-          KSU_URL=$(curl -fsSL "https://api.github.com/repos/tiann/KernelSU/releases/latest" \
-            | python3 -c 'import json,sys; r=json.load(sys.stdin); print(next(a["browser_download_url"] for a in r["assets"] if a["name"].endswith("-release.apk")))')
-          fetch_file "$KSU_URL" "$OUT/KernelSU_$(basename "$KSU_URL" | sed 's/^KernelSU_//')"
-
-          # 2. BakaSU (Baka-SU/BakaSU — matches 99ff0a27ca54 run 46116730263 Manager-release APK 35289, fallback to latest release)
-          mkdir -p "$WORK/bakasu"
-          if curl -fL --retry 3 --connect-timeout 30 \
-              "https://nightly.link/Baka-SU/BakaSU/actions/runs/46116730263/Manager-release.zip" \
-              -o "$WORK/bakasu/mgr.zip" && unzip -oq "$WORK/bakasu/mgr.zip" -d "$WORK/bakasu/ext"; then
-            APK=$(find "$WORK/bakasu/ext" -name "*arm64-v8a*.apk" | head -n 1)
-            [ -n "$APK" ] || APK=$(find "$WORK/bakasu/ext" -name "*.apk" | head -n 1)
-            cp -f "$APK" "$OUT/BakaSU_$(basename "$APK")"
-          else
-            BAKA_URL=$(curl -fsSL "https://api.github.com/repos/Baka-SU/BakaSU/releases?per_page=5" \
-              | python3 -c 'import json,sys; rs=json.load(sys.stdin); print(next(a["browser_download_url"] for r in rs for a in r["assets"] if "arm64-v8a" in a["name"] and a["name"].endswith(".apk")))')
-            fetch_file "$BAKA_URL" "$OUT/BakaSU_$(basename "$BAKA_URL")"
-          fi
-
-          # 3. KernelSU-Next (KernelSU-Next/KernelSU-Next — matches dev-susfs 980cce07 / latest v3.4.x release)
-          KSUN_URL=$(curl -fsSL "https://api.github.com/repos/KernelSU-Next/KernelSU-Next/releases/latest" \
-            | python3 -c 'import json,sys; r=json.load(sys.stdin); print(next(a["browser_download_url"] for a in r["assets"] if a["name"].endswith("-release.apk") and "spoofed" not in a["name"]))')
-          fetch_file "$KSUN_URL" "$OUT/$(basename "$KSUN_URL")"
-
-          # 4. SukiSU-Ultra (SukiSU-Ultra/SukiSU-Ultra — matches main 1439545f / v3.0.0 Nova arm64-v8a release)
-          SUKI_URL=$(curl -fsSL "https://api.github.com/repos/SukiSU-Ultra/SukiSU-Ultra/releases/latest" \
-            | python3 -c 'import json,sys; r=json.load(sys.stdin); print(next(a["browser_download_url"] for a in r["assets"] if "arm64-v8a" in a["name"] and a["name"].endswith("-release.apk")))')
-          fetch_file "$SUKI_URL" "$OUT/$(basename "$SUKI_URL")"
-
-          # 5. KowSU (KOWX712/KernelSU — exact commit cc15fe01543d run 48029177757 manager.zip via nightly.link)
-          mkdir -p "$WORK/kowsu"
-          fetch_file "https://nightly.link/KOWX712/KernelSU/actions/runs/48029177757/manager.zip" "$WORK/kowsu/mgr.zip"
-          unzip -oq "$WORK/kowsu/mgr.zip" -d "$WORK/kowsu/ext"
-          KOW_APK=$(find "$WORK/kowsu/ext" -name "*release*.apk" | head -n 1)
-          [ -n "$KOW_APK" ] || KOW_APK=$(find "$WORK/kowsu/ext" -name "*.apk" | head -n 1)
-          cp -f "$KOW_APK" "$OUT/KowSU_$(basename "$KOW_APK")"
-
-          # 6. FinaSU (LyraVoid/FinaSU — matches master 28e15fd4 / v1.8.4 release)
-          FINA_URL=$(curl -fsSL "https://api.github.com/repos/LyraVoid/FinaSU/releases/latest" \
-            | python3 -c 'import json,sys; r=json.load(sys.stdin); print(next(a["browser_download_url"] for a in r["assets"] if a["name"].endswith("-release.apk")))')
-          fetch_file "$FINA_URL" "$OUT/$(basename "$FINA_URL")"
-
-      - name: Verify All 6 APKs & Generate SHA256SUMS
-        run: |
-          set -euo pipefail
-          cd "${GITHUB_WORKSPACE}/managers"
           python3 - <<'PY'
-          import zipfile, pathlib, hashlib
-          apks = sorted(pathlib.Path(".").glob("*.apk"))
-          assert len(apks) == 6, f"Expected 6 APKs, got {len(apks)}: {[a.name for a in apks]}"
-          for a in apks:
-              with zipfile.ZipFile(a, "r") as z:
-                  names = set(z.namelist())
-                  assert "AndroidManifest.xml" in names, f"{a.name}: missing AndroidManifest.xml"
-                  assert any(n.endswith(".dex") for n in names), f"{a.name}: missing classes.dex"
-              sha = hashlib.sha256(a.read_bytes()).hexdigest()[:16]
-              print(f"  [OK] {a.name} ({a.stat().st_size:,} B, sha256={sha})")
-          PY
-          sha256sum *.apk > SHA256SUMS.txt
-          cat SHA256SUMS.txt
+          import hashlib
+          import json
+          import os
+          import pathlib
+          import shutil
+          import subprocess
+          import urllib.request
+          import zipfile
 
-      - name: Upload 6 Root Manager APKs Artifact
+          OUT = pathlib.Path(os.environ["GITHUB_WORKSPACE"]) / "managers"
+          WORK = pathlib.Path(os.environ["RUNNER_TEMP"]) / "mgr_ci_work"
+          OUT.mkdir(parents=True, exist_ok=True)
+          WORK.mkdir(parents=True, exist_ok=True)
+
+          TOKEN = os.environ.get("GH_TOKEN", "")
+          HEADERS = {
+              "Accept": "application/vnd.github+json",
+              "User-Agent": "tarostream-ci-manager-fetcher",
+          }
+          if TOKEN:
+              HEADERS["Authorization"] = f"Bearer {TOKEN}"
+
+          # Strictly latest GitHub Actions CI manager artifacts (NO stable releases)
+          VARIANTS = [
+              ("KernelSU",      "tiann/KernelSU",              "main",   ["manager"],                "KernelSU"),
+              ("BakaSU",        "Baka-SU/BakaSU",              "main",   ["Manager-release"],        "BakaSU"),
+              ("KernelSU-Next", "KernelSU-Next/KernelSU-Next", "dev",    ["manager"],                "KernelSU_Next"),
+              ("SukiSU-Nova",   "SukiSU-Nova/SukiSU-Nova",     "main",   ["Manager"],                "SukiSU"),
+              ("KowSU",         "KOWX712/KernelSU",            "master", ["manager"],                "KowSU"),
+              ("FinaSU",        "LyraVoid/FinaSU",             "master", ["manager"],                "FinaSU"),
+              ("Droidspaces",   "ravindu644/Droidspaces-OSS",  "main",   ["droidspaces-artifacts"],  "Droidspaces"),
+          ]
+
+          def api_get(url):
+              req = urllib.request.Request(url, headers=HEADERS)
+              with urllib.request.urlopen(req, timeout=30) as resp:
+                  return json.loads(resp.read().decode("utf-8"))
+
+          def pick_apk(apks):
+              def score(p):
+                  n = p.name.lower()
+                  s = 0
+                  if "spoofed" in n or "debug" in n or "unsigned" in n:
+                      s -= 100
+                  if any(bad in n for bad in ("armeabi", "x86", "riscv")):
+                      s -= 50
+                  if "arm64-v8a" in n or "arm64" in n:
+                      s += 30
+                  elif "universal" in n:
+                      s += 25
+                  if "release" in n:
+                      s += 15
+                  return (s, p.stat().st_size)
+              return sorted(apks, key=score, reverse=True)[0]
+
+          manifest = []
+          for label, repo, branch, art_candidates, prefix in VARIANTS:
+              print(f"\n=== [{label}] Resolving latest CI artifact from {repo} ({branch}) ===", flush=True)
+              repo_info = api_get(f"https://api.github.com/repos/{repo}")
+              canonical = repo_info["full_name"]
+
+              # Inspect recent completed runs (do not exclude runs where unrelated jobs failed while manager succeeded)
+              runs = api_get(f"https://api.github.com/repos/{canonical}/actions/runs?branch={branch}&per_page=25").get("workflow_runs", [])
+              chosen = None
+              for run in runs:
+                  if run.get("status") != "completed":
+                      continue
+                  arts = api_get(f"https://api.github.com/repos/{canonical}/actions/runs/{run['id']}/artifacts?per_page=100").get("artifacts", [])
+                  for want in art_candidates:
+                      m = next((a for a in arts if a["name"] == want and not a.get("expired")), None)
+                      if m:
+                          chosen = (run, m)
+                          break
+                  if chosen:
+                      break
+              if not chosen:
+                  raise RuntimeError(f"[{label}] No non-expired CI artifact {art_candidates} found on {canonical} ({branch})")
+
+              run, art = chosen
+              dl_url = f"https://nightly.link/{canonical}/actions/runs/{run['id']}/{art['name']}.zip"
+              vdir = WORK / label.lower().replace(" ", "_")
+              vdir.mkdir(parents=True, exist_ok=True)
+              zpath = vdir / "artifact.zip"
+              ext_dir = vdir / "ext"
+              ext_dir.mkdir(parents=True, exist_ok=True)
+
+              print(f"  run={run['id']} conclusion={run['conclusion']} sha={run['head_sha'][:10]} date={run['created_at']} artifact={art['name']}", flush=True)
+              print(f"  downloading: {dl_url}", flush=True)
+              subprocess.run(
+                  ["curl", "-fL", "--retry", "4", "--retry-delay", "3", "--connect-timeout", "30", dl_url, "-o", str(zpath)],
+                  check=True,
+              )
+              subprocess.run(["unzip", "-oq", str(zpath), "-d", str(ext_dir)], check=True)
+
+              # Handle nested zip inside artifact zip if any
+              apks = list(ext_dir.rglob("*.apk"))
+              if not apks:
+                  for nz in list(ext_dir.rglob("*.zip")):
+                      sub = nz.with_suffix("")
+                      sub.mkdir(parents=True, exist_ok=True)
+                      subprocess.run(["unzip", "-oq", str(nz), "-d", str(sub)], check=True)
+                  apks = list(ext_dir.rglob("*.apk"))
+              if not apks:
+                  raise RuntimeError(f"[{label}] No .apk found inside {art['name']}.zip")
+
+              apk = pick_apk(apks)
+              fname = apk.name
+              if not fname.lower().startswith(prefix.lower().replace("_", "-")) and not fname.lower().startswith(prefix.lower()):
+                  fname = f"{prefix}_{fname}"
+              dst = OUT / fname
+              shutil.copy2(apk, dst)
+
+              with zipfile.ZipFile(dst, "r") as zf:
+                  names = set(zf.namelist())
+                  assert "AndroidManifest.xml" in names, f"{dst.name}: missing AndroidManifest.xml"
+                  assert any(n.endswith(".dex") for n in names), f"{dst.name}: missing classes.dex"
+
+              sha = hashlib.sha256(dst.read_bytes()).hexdigest()
+              sz = dst.stat().st_size
+              print(f"  [OK] {dst.name} ({sz:,} B, sha256={sha[:16]}...)", flush=True)
+              manifest.append({
+                  "variant": label,
+                  "repo": canonical,
+                  "branch": branch,
+                  "run_id": run["id"],
+                  "run_url": run["html_url"],
+                  "commit": run["head_sha"][:12],
+                  "created_at": run["created_at"],
+                  "artifact": art["name"],
+                  "filename": dst.name,
+                  "bytes": sz,
+                  "sha256": sha,
+              })
+
+          assert len(manifest) == 7, f"Expected 7 APKs, got {len(manifest)}"
+          (OUT / "MANIFEST.json").write_text(json.dumps(manifest, indent=2) + "\n")
+          (OUT / "SHA256SUMS.txt").write_text("".join(f"{m['sha256']}  {m['filename']}\n" for m in manifest))
+
+          summary_path = os.environ.get("GITHUB_STEP_SUMMARY")
+          if summary_path:
+              lines = [
+                  "## Latest CI Manager APKs (All 7 Variants — Fetch-Only, Zero Stable Releases)\n",
+                  "| # | Variant | Upstream Repo (`branch`) | CI Commit | Run ID | APK Filename | Size | SHA-256 |",
+                  "|---|---|---|---|---|---|---:|---|",
+              ]
+              for idx, m in enumerate(manifest, 1):
+                  lines.append(
+                      f"| {idx} | **{m['variant']}** | `{m['repo']}` (`{m['branch']}`) | `{m['commit']}` | "
+                      f"[{m['run_id']}]({m['run_url']}) | `{m['filename']}` | {m['bytes']/1048576:.2f} MiB | `{m['sha256'][:16]}` |"
+                  )
+              with open(summary_path, "a") as sf:
+                  sf.write("\n".join(lines) + "\n")
+          print("\n=== ALL 7/7 LATEST CI MANAGER APKS VERIFIED ===", flush=True)
+          PY
+          cat "${GITHUB_WORKSPACE}/managers/SHA256SUMS.txt"
+
+      - name: Upload All 7 Latest CI Manager APKs Artifact
         uses: actions/upload-artifact@v4
         with:
-          name: tarostream-6.12.120-root-managers-${{ github.run_number }}
+          name: tarostream-6.12.120-ci-managers-7variants-${{ github.run_number }}
           path: managers/
           retention-days: 14
