@@ -138,7 +138,7 @@ jobs:
             out_gki_cache
             dist/boot
             dist/system_dlkm
-          key: gki-6.12.120-v3-bakasu-${{ inputs.lto_mode || 'thin' }}-${{ hashFiles('Makefile', 'arch/arm64/Makefile', 'arch/arm64/configs/tarostream_dada_6.12.fragment', 'block/adios.c', 'drivers/firmware/cirrus/Kconfig', 'drivers/firmware/cirrus/cs_dsp.c', 'drivers/gpu/drm/drm_atomic_helper.c', 'drivers/misc/Kconfig', 'drivers/misc/ntsync.c', 'drivers/nvmem/core.c', 'drivers/staging/android/ashmem_c.c', 'fs/erofs/decompressor.c', 'fs/f2fs/vip.c', 'fs/f2fs/hybrid.c', 'fs/f2fs/sysfs.c', 'fs/nomount/nomount.c', 'fs/smb/client/cifsfs.c', 'fs/susfs.c', 'include/linux/compiler_types.h', 'drivers/cpuidle/cpuidle-psci-domain.c') }}
+          key: gki-6.12.120-v3-bakasu-${{ inputs.lto_mode || 'thin' }}-${{ hashFiles('Makefile', 'arch/arm64/Makefile', 'arch/arm64/configs/tarostream_dada_6.12.fragment', 'block/adios.c', 'drivers/firmware/cirrus/Kconfig', 'drivers/firmware/cirrus/cs_dsp.c', 'drivers/gpu/drm/drm_atomic_helper.c', 'drivers/misc/Kconfig', 'drivers/misc/ntsync.c', 'drivers/nvmem/core.c', 'drivers/staging/android/ashmem_c.c', 'fs/erofs/decompressor.c', 'fs/f2fs/vip.c', 'fs/f2fs/hybrid.c', 'fs/f2fs/sysfs.c', 'fs/nomount/nomount.c', 'fs/smb/client/cifsfs.c', 'fs/susfs.c', 'include/linux/compiler_types.h', 'drivers/cpuidle/cpuidle-psci-domain.c', 'security/selinux/ss/policydb.c') }}
 
       - name: Stage 1 — Compile GKI 6.12.120-android16-4k-tarostream Image-bakasu & system_dlkm
         env:
@@ -222,7 +222,7 @@ jobs:
             out_gki_cache
             dist/boot
             dist/system_dlkm
-          key: gki-6.12.120-v3-bakasu-${{ inputs.lto_mode || 'thin' }}-${{ hashFiles('Makefile', 'arch/arm64/Makefile', 'arch/arm64/configs/tarostream_dada_6.12.fragment', 'block/adios.c', 'drivers/firmware/cirrus/Kconfig', 'drivers/firmware/cirrus/cs_dsp.c', 'drivers/gpu/drm/drm_atomic_helper.c', 'drivers/misc/Kconfig', 'drivers/misc/ntsync.c', 'drivers/nvmem/core.c', 'drivers/staging/android/ashmem_c.c', 'fs/erofs/decompressor.c', 'fs/f2fs/vip.c', 'fs/f2fs/hybrid.c', 'fs/f2fs/sysfs.c', 'fs/nomount/nomount.c', 'fs/smb/client/cifsfs.c', 'fs/susfs.c', 'include/linux/compiler_types.h', 'drivers/cpuidle/cpuidle-psci-domain.c') }}
+          key: gki-6.12.120-v3-bakasu-${{ inputs.lto_mode || 'thin' }}-${{ hashFiles('Makefile', 'arch/arm64/Makefile', 'arch/arm64/configs/tarostream_dada_6.12.fragment', 'block/adios.c', 'drivers/firmware/cirrus/Kconfig', 'drivers/firmware/cirrus/cs_dsp.c', 'drivers/gpu/drm/drm_atomic_helper.c', 'drivers/misc/Kconfig', 'drivers/misc/ntsync.c', 'drivers/nvmem/core.c', 'drivers/staging/android/ashmem_c.c', 'fs/erofs/decompressor.c', 'fs/f2fs/vip.c', 'fs/f2fs/hybrid.c', 'fs/f2fs/sysfs.c', 'fs/nomount/nomount.c', 'fs/smb/client/cifsfs.c', 'fs/susfs.c', 'include/linux/compiler_types.h', 'drivers/cpuidle/cpuidle-psci-domain.c', 'security/selinux/ss/policydb.c') }}
 
       - name: Stage 2 — Build 0-NEON ColorOS 17 Oplus Bridges (oplus_hans & oplus_network_vnet)
         run: |
@@ -702,7 +702,7 @@ jobs:
           path: |
             dist/boot
             dist/system_dlkm
-          key: gki-6.12.120-v1-clean-droidspaces-${{ inputs.lto_mode || 'thin' }}-${{ hashFiles('Makefile', 'arch/arm64/Makefile', 'arch/arm64/configs/tarostream_dada_6.12.fragment', 'block/adios.c', 'drivers/firmware/cirrus/Kconfig', 'drivers/firmware/cirrus/cs_dsp.c', 'drivers/gpu/drm/drm_atomic_helper.c', 'drivers/misc/Kconfig', 'drivers/misc/ntsync.c', 'drivers/nvmem/core.c', 'drivers/staging/android/ashmem_c.c', 'fs/erofs/decompressor.c', 'fs/f2fs/vip.c', 'fs/f2fs/hybrid.c', 'fs/f2fs/sysfs.c', 'fs/smb/client/cifsfs.c', 'include/linux/compiler_types.h', 'drivers/cpuidle/cpuidle-psci-domain.c') }}
+          key: gki-6.12.120-v1-clean-droidspaces-${{ inputs.lto_mode || 'thin' }}-${{ hashFiles('Makefile', 'arch/arm64/Makefile', 'arch/arm64/configs/tarostream_dada_6.12.fragment', 'block/adios.c', 'drivers/firmware/cirrus/Kconfig', 'drivers/firmware/cirrus/cs_dsp.c', 'drivers/gpu/drm/drm_atomic_helper.c', 'drivers/misc/Kconfig', 'drivers/misc/ntsync.c', 'drivers/nvmem/core.c', 'drivers/staging/android/ashmem_c.c', 'fs/erofs/decompressor.c', 'fs/f2fs/vip.c', 'fs/f2fs/hybrid.c', 'fs/f2fs/sysfs.c', 'fs/smb/client/cifsfs.c', 'include/linux/compiler_types.h', 'drivers/cpuidle/cpuidle-psci-domain.c', 'security/selinux/ss/policydb.c') }}
 
       - name: Compile GKI 6.12.120-android16-4k-tarostream Image-clean-droidspaces (NO KSU/SUSFS/NoMount)
         env:
@@ -781,7 +781,7 @@ jobs:
           path: |
             dist/boot
             dist/system_dlkm
-          key: gki-6.12.120-v1-clean-droidspaces-${{ inputs.lto_mode || 'thin' }}-${{ hashFiles('Makefile', 'arch/arm64/Makefile', 'arch/arm64/configs/tarostream_dada_6.12.fragment', 'block/adios.c', 'drivers/firmware/cirrus/Kconfig', 'drivers/firmware/cirrus/cs_dsp.c', 'drivers/gpu/drm/drm_atomic_helper.c', 'drivers/misc/Kconfig', 'drivers/misc/ntsync.c', 'drivers/nvmem/core.c', 'drivers/staging/android/ashmem_c.c', 'fs/erofs/decompressor.c', 'fs/f2fs/vip.c', 'fs/f2fs/hybrid.c', 'fs/f2fs/sysfs.c', 'fs/smb/client/cifsfs.c', 'include/linux/compiler_types.h', 'drivers/cpuidle/cpuidle-psci-domain.c') }}
+          key: gki-6.12.120-v1-clean-droidspaces-${{ inputs.lto_mode || 'thin' }}-${{ hashFiles('Makefile', 'arch/arm64/Makefile', 'arch/arm64/configs/tarostream_dada_6.12.fragment', 'block/adios.c', 'drivers/firmware/cirrus/Kconfig', 'drivers/firmware/cirrus/cs_dsp.c', 'drivers/gpu/drm/drm_atomic_helper.c', 'drivers/misc/Kconfig', 'drivers/misc/ntsync.c', 'drivers/nvmem/core.c', 'drivers/staging/android/ashmem_c.c', 'fs/erofs/decompressor.c', 'fs/f2fs/vip.c', 'fs/f2fs/hybrid.c', 'fs/f2fs/sysfs.c', 'fs/smb/client/cifsfs.c', 'include/linux/compiler_types.h', 'drivers/cpuidle/cpuidle-psci-domain.c', 'security/selinux/ss/policydb.c') }}
 
       - name: Verify Clean-DroidSpaces Image & Kconfigs Gate
         run: |
