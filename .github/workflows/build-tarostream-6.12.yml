@@ -839,7 +839,7 @@ jobs:
             display_name: KernelSU-Next
             repo: https://github.com/pershoot/KernelSU-Next.git
             branch: dev-susfs
-            commit: 980cce072b9f62406de0779b30b9632e8e0fcd25
+            commit: 1751afeabd88ff811e0ab0f32e475e1dff342a82
             dir_name: KernelSU-Next
             use_susfs: true
             apply_susfs_patch: false
@@ -855,7 +855,7 @@ jobs:
             display_name: KowSU
             repo: https://github.com/KOWX712/KernelSU.git
             branch: master
-            commit: cc15fe01543d6aedca1b381ed4e0f0fd07941bba
+            commit: 5d2d39aec1bcf2d758955b953b0f17110ec7b3f3
             dir_name: KowSU
             use_susfs: false
             apply_susfs_patch: false
