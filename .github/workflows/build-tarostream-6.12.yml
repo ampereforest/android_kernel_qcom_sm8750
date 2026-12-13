@@ -24,9 +24,9 @@ on:
           - thin
           - none
       bakasu_ref:
-        description: 'Pinned Baka-SU/BakaSU commit/ref (matches Manager APK 35289)'
+        description: 'Optional Baka-SU/BakaSU commit override (leave empty for artifact-gated CI auto-match)'
         required: false
-        default: '99ff0a27ca5477180da6d70e7387b91b0a9aa5b7'
+        default: ''
         type: string
 
 permissions:
@@ -37,8 +37,54 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  resolve-root-sources:
+    name: Resolve 6 Root Variants (Artifact-Gated CI Match + Bundle Managers)
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    outputs:
+      bakasu_repo: ${{ steps.resolve.outputs.bakasu_repo }}
+      bakasu_branch: ${{ steps.resolve.outputs.bakasu_branch }}
+      bakasu_sha: ${{ steps.resolve.outputs.bakasu_sha }}
+      bakasu_run_id: ${{ steps.resolve.outputs.bakasu_run_id }}
+      bakasu_manager_apk: ${{ steps.resolve.outputs.bakasu_manager_apk }}
+      bakasu_manager_sha256: ${{ steps.resolve.outputs.bakasu_manager_sha256 }}
+      matrix_json: ${{ steps.resolve.outputs.matrix_json }}
+
+    steps:
+      - name: Checkout tarostream-6.12.120
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 1
+
+      - name: Install tools
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq curl unzip
+
+      - name: Resolve All 6 Root Variants & Download Matched Manager APKs
+        id: resolve
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          python3 .github/scripts/resolve_root_ci.py \
+            --download-dir "${GITHUB_WORKSPACE}/managers" \
+            --out-json "${GITHUB_WORKSPACE}/managers/root_lock.json" \
+            --github-output "${GITHUB_OUTPUT}" \
+            --step-summary "${GITHUB_STEP_SUMMARY}"
+          ls -lh "${GITHUB_WORKSPACE}/managers/"
+          cat "${GITHUB_WORKSPACE}/managers/SHA256SUMS.txt"
+
+      - name: Upload Version-Matched Managers Artifact (All 6 Root Variants)
+        uses: actions/upload-artifact@v4
+        with:
+          name: managers
+          path: managers/
+          retention-days: 14
+
   build-612-bakasu:
     name: Build 6.12.120 Full + SM8750 + OOT + Oplus Bridges (BakaSU)
+    needs: [resolve-root-sources]
     runs-on: ubuntu-latest
     timeout-minutes: 240
 
@@ -101,15 +147,20 @@ jobs:
           path: ${{ runner.temp }}/clang
           key: aosp-clang-v1-${{ inputs.clang_version || 'clang-r614150' }}
 
-      - name: Integrate BakaSU (Pinned) + SUSFS
+      - name: Integrate BakaSU (Artifact-Gated CI Matched) + SUSFS
         env:
-          BAKASU_REF: ${{ inputs.bakasu_ref || '99ff0a27ca5477180da6d70e7387b91b0a9aa5b7' }}
+          BAKASU_REPO: ${{ needs.resolve-root-sources.outputs.bakasu_repo }}
+          BAKASU_BRANCH: ${{ needs.resolve-root-sources.outputs.bakasu_branch }}
+          BAKASU_REF: ${{ inputs.bakasu_ref || needs.resolve-root-sources.outputs.bakasu_sha }}
+          BAKASU_RUN_ID: ${{ needs.resolve-root-sources.outputs.bakasu_run_id }}
+          BAKASU_MANAGER_APK: ${{ needs.resolve-root-sources.outputs.bakasu_manager_apk }}
+          BAKASU_MANAGER_SHA256: ${{ needs.resolve-root-sources.outputs.bakasu_manager_sha256 }}
         run: |
           set -euo pipefail
           echo "ROOT_NAME=BakaSU" >> "$GITHUB_ENV"
           BAKASU_DIR="${GITHUB_WORKSPACE}/BakaSU"
           rm -rf "$BAKASU_DIR" drivers/kernelsu
-          git clone --single-branch -b main https://github.com/Baka-SU/BakaSU.git "$BAKASU_DIR"
+          git clone --single-branch -b "$BAKASU_BRANCH" "$BAKASU_REPO" "$BAKASU_DIR"
           git -C "$BAKASU_DIR" checkout -q "$BAKASU_REF"
           KSU_COMMIT="$(git -C "$BAKASU_DIR" rev-parse HEAD)"
           KSU_COUNT="$(git -C "$BAKASU_DIR" rev-list --count HEAD)"
@@ -128,7 +179,10 @@ jobs:
 
           echo "KSU_VERSION=${KSU_VERSION}" >> "$GITHUB_ENV"
           echo "KSU_COMMIT=${KSU_COMMIT}" >> "$GITHUB_ENV"
-          echo "Integrated bakasu @ ${KSU_COMMIT:0:12} (KSU_VERSION=${KSU_VERSION})"
+          echo "MANAGER_RUN_ID=${BAKASU_RUN_ID}" >> "$GITHUB_ENV"
+          echo "MANAGER_APK=${BAKASU_MANAGER_APK}" >> "$GITHUB_ENV"
+          echo "MANAGER_SHA256=${BAKASU_MANAGER_SHA256}" >> "$GITHUB_ENV"
+          echo "Integrated bakasu @ ${KSU_COMMIT:0:12} (KSU_VERSION=${KSU_VERSION}, manager_run=${BAKASU_RUN_ID}, apk=${BAKASU_MANAGER_APK})"
 
       - name: Restore cached Stage 1 GKI out_gki (BakaSU)
         id: cache-gki
@@ -138,7 +192,7 @@ jobs:
             out_gki_cache
             dist/boot
             dist/system_dlkm
-          key: gki-6.12.120-v3-bakasu-${{ inputs.lto_mode || 'thin' }}-${{ hashFiles('Makefile', 'arch/arm64/Makefile', 'arch/arm64/configs/tarostream_dada_6.12.fragment', 'block/adios.c', 'drivers/firmware/cirrus/Kconfig', 'drivers/firmware/cirrus/cs_dsp.c', 'drivers/gpu/drm/drm_atomic_helper.c', 'drivers/misc/Kconfig', 'drivers/misc/ntsync.c', 'drivers/nvmem/core.c', 'drivers/staging/android/ashmem_c.c', 'fs/erofs/decompressor.c', 'fs/f2fs/vip.c', 'fs/f2fs/hybrid.c', 'fs/f2fs/sysfs.c', 'fs/nomount/nomount.c', 'fs/smb/client/cifsfs.c', 'fs/susfs.c', 'include/linux/compiler_types.h', 'drivers/cpuidle/cpuidle-psci-domain.c', 'security/selinux/ss/policydb.c') }}
+          key: gki-6.12.120-v4-bakasu-${{ inputs.bakasu_ref || needs.resolve-root-sources.outputs.bakasu_sha }}-${{ inputs.lto_mode || 'thin' }}-${{ hashFiles('Makefile', 'arch/arm64/Makefile', 'arch/arm64/configs/tarostream_dada_6.12.fragment', 'block/adios.c', 'drivers/firmware/cirrus/Kconfig', 'drivers/firmware/cirrus/cs_dsp.c', 'drivers/gpu/drm/drm_atomic_helper.c', 'drivers/misc/Kconfig', 'drivers/misc/ntsync.c', 'drivers/nvmem/core.c', 'drivers/staging/android/ashmem_c.c', 'fs/erofs/decompressor.c', 'fs/f2fs/vip.c', 'fs/f2fs/hybrid.c', 'fs/f2fs/sysfs.c', 'fs/nomount/nomount.c', 'fs/smb/client/cifsfs.c', 'fs/susfs.c', 'include/linux/compiler_types.h', 'drivers/cpuidle/cpuidle-psci-domain.c', 'security/selinux/ss/policydb.c') }}
 
       - name: Stage 1 — Compile GKI 6.12.120-android16-4k-tarostream Image-bakasu & system_dlkm
         env:
@@ -152,7 +206,7 @@ jobs:
             mv out_gki_cache out_gki
             cp -f dist/boot/Image dist/boot/Image-bakasu
             mkdir -p dist/logs
-            printf '{"root_flavor":"bakasu","ksu_version":%s,"ksu_commit":"%s"}\n' "$KSU_VERSION" "$KSU_COMMIT" > dist/boot/root_metadata.json
+            printf '{"root_flavor":"bakasu","ksu_version":%s,"ksu_commit":"%s","manager_run_id":"%s","manager_apk":"%s","manager_sha256":"%s"}\n' "$KSU_VERSION" "$KSU_COMMIT" "${MANAGER_RUN_ID:-}" "${MANAGER_APK:-}" "${MANAGER_SHA256:-}" > dist/boot/root_metadata.json
             echo "Restored Image-bakasu=$(stat -c%s dist/boot/Image-bakasu) B, system_dlkm=$(ls dist/system_dlkm/*.ko 2>/dev/null | wc -l) .ko"
             exit 0
           fi
@@ -199,7 +253,7 @@ jobs:
           cp out_gki/arch/arm64/boot/Image dist/boot/Image-bakasu
           cp out_gki/.config dist/boot/gki.config
           cp out_gki/Module.symvers dist/boot/gki.Module.symvers
-          printf '{"root_flavor":"bakasu","ksu_version":%s,"ksu_commit":"%s"}\n' "$KSU_VERSION" "$KSU_COMMIT" > dist/boot/root_metadata.json
+          printf '{"root_flavor":"bakasu","ksu_version":%s,"ksu_commit":"%s","manager_run_id":"%s","manager_apk":"%s","manager_sha256":"%s"}\n' "$KSU_VERSION" "$KSU_COMMIT" "${MANAGER_RUN_ID:-}" "${MANAGER_APK:-}" "${MANAGER_SHA256:-}" > dist/boot/root_metadata.json
           if [ ! -f out_gki/vmlinux.symvers ]; then
             cp out_gki/Module.symvers out_gki/vmlinux.symvers
           fi
@@ -222,7 +276,7 @@ jobs:
             out_gki_cache
             dist/boot
             dist/system_dlkm
-          key: gki-6.12.120-v3-bakasu-${{ inputs.lto_mode || 'thin' }}-${{ hashFiles('Makefile', 'arch/arm64/Makefile', 'arch/arm64/configs/tarostream_dada_6.12.fragment', 'block/adios.c', 'drivers/firmware/cirrus/Kconfig', 'drivers/firmware/cirrus/cs_dsp.c', 'drivers/gpu/drm/drm_atomic_helper.c', 'drivers/misc/Kconfig', 'drivers/misc/ntsync.c', 'drivers/nvmem/core.c', 'drivers/staging/android/ashmem_c.c', 'fs/erofs/decompressor.c', 'fs/f2fs/vip.c', 'fs/f2fs/hybrid.c', 'fs/f2fs/sysfs.c', 'fs/nomount/nomount.c', 'fs/smb/client/cifsfs.c', 'fs/susfs.c', 'include/linux/compiler_types.h', 'drivers/cpuidle/cpuidle-psci-domain.c', 'security/selinux/ss/policydb.c') }}
+          key: gki-6.12.120-v4-bakasu-${{ inputs.bakasu_ref || needs.resolve-root-sources.outputs.bakasu_sha }}-${{ inputs.lto_mode || 'thin' }}-${{ hashFiles('Makefile', 'arch/arm64/Makefile', 'arch/arm64/configs/tarostream_dada_6.12.fragment', 'block/adios.c', 'drivers/firmware/cirrus/Kconfig', 'drivers/firmware/cirrus/cs_dsp.c', 'drivers/gpu/drm/drm_atomic_helper.c', 'drivers/misc/Kconfig', 'drivers/misc/ntsync.c', 'drivers/nvmem/core.c', 'drivers/staging/android/ashmem_c.c', 'fs/erofs/decompressor.c', 'fs/f2fs/vip.c', 'fs/f2fs/hybrid.c', 'fs/f2fs/sysfs.c', 'fs/nomount/nomount.c', 'fs/smb/client/cifsfs.c', 'fs/susfs.c', 'include/linux/compiler_types.h', 'drivers/cpuidle/cpuidle-psci-domain.c', 'security/selinux/ss/policydb.c') }}
 
       - name: Stage 2 — Build 0-NEON ColorOS 17 Oplus Bridges (oplus_hans & oplus_network_vnet)
         run: |
@@ -821,52 +875,12 @@ jobs:
 
   build-612-root-variants:
     name: Build 6.12.120 GKI (${{ matrix.display_name }})
+    needs: [resolve-root-sources]
     runs-on: ubuntu-latest
     timeout-minutes: 120
     strategy:
       fail-fast: false
-      matrix:
-        include:
-          - flavor: kernelsu
-            display_name: KernelSU
-            repo: https://github.com/tiann/KernelSU.git
-            branch: main
-            commit: dbb73665d103da40c7ecbd21ba3b5ac76eb95784
-            dir_name: KernelSU
-            use_susfs: true
-            apply_susfs_patch: true
-          - flavor: ksun
-            display_name: KernelSU-Next
-            repo: https://github.com/pershoot/KernelSU-Next.git
-            branch: dev-susfs
-            commit: 1751afeabd88ff811e0ab0f32e475e1dff342a82
-            dir_name: KernelSU-Next
-            use_susfs: true
-            apply_susfs_patch: false
-          - flavor: sukisu
-            display_name: SukiSU-Ultra
-            repo: https://github.com/SukiSU-Ultra/SukiSU-Ultra.git
-            branch: main
-            commit: 1439545f12bffe0263690ba862139b70ee5f20cf
-            dir_name: SukiSU-Ultra
-            use_susfs: false
-            apply_susfs_patch: false
-          - flavor: kowsu
-            display_name: KowSU
-            repo: https://github.com/KOWX712/KernelSU.git
-            branch: master
-            commit: 5d2d39aec1bcf2d758955b953b0f17110ec7b3f3
-            dir_name: KowSU
-            use_susfs: false
-            apply_susfs_patch: false
-          - flavor: finasu
-            display_name: FinaSU
-            repo: https://github.com/LyraVoid/FinaSU.git
-            branch: master
-            commit: 28e15fd48fda067b72a35bdfea3db0b0b2c0dd5d
-            dir_name: FinaSU
-            use_susfs: true
-            apply_susfs_patch: false
+      matrix: ${{ fromJson(needs.resolve-root-sources.outputs.matrix_json) }}
 
     steps:
       - name: Free runner disk space
@@ -1060,8 +1074,8 @@ jobs:
           cp out_gki/arch/arm64/boot/Image "dist/boot/Image-${FLAVOR}"
           cp out_gki/.config dist/boot/gki.config
           cp out_gki/Module.symvers dist/boot/gki.Module.symvers
-          printf '{"root_flavor":"%s","ksu":true,"susfs":%s,"nomount":true,"droidspaces":true,"ksu_commit":"%s"}\n' \
-            "$FLAVOR" "$USE_SUSFS" "$KSU_COMMIT" > dist/boot/root_metadata.json
+          printf '{"root_flavor":"%s","ksu":true,"susfs":%s,"nomount":true,"droidspaces":true,"ksu_commit":"%s","manager_run_id":"%s","manager_head_sha":"%s","manager_apk":"%s","manager_sha256":"%s"}\n' \
+            "$FLAVOR" "$USE_SUSFS" "$KSU_COMMIT" "${{ matrix.manager_run_id }}" "${{ matrix.manager_head_sha }}" "${{ matrix.manager_apk }}" "${{ matrix.manager_apk_sha256 }}" > dist/boot/root_metadata.json
           find out_gki -name '*.ko' -exec cp {} dist/system_dlkm/ \;
           rm -f dist/system_dlkm/aes-neon-blk.ko
           find dist/system_dlkm -name '*.ko' -print0 | xargs -0 -P"$(nproc)" "${RUNNER_TEMP}/clang/bin/llvm-strip" --strip-debug
@@ -1104,8 +1118,8 @@ jobs:
           retention-days: 14
 
   verify-kmi-parity:
-    name: Verify 7-Variant KMI, MODVERSIONS CRC & 0-NEON Parity
-    needs: [build-612-bakasu, build-612-clean-droidspaces, build-612-root-variants]
+    name: Verify 7-Variant KMI, MODVERSIONS CRC, Manager Match & 0-NEON Parity
+    needs: [resolve-root-sources, build-612-bakasu, build-612-clean-droidspaces, build-612-root-variants]
     runs-on: ubuntu-latest
     timeout-minutes: 25
 
@@ -1200,6 +1214,28 @@ jobs:
                   "meta": json.loads((fdir / "boot/root_metadata.json").read_text()),
                   "ok": ok,
               }
+          # Assert all 6 root variants have version-matched Manager APKs bundled in `managers` artifact
+          mgr_dir = dl / "managers"
+          lock = json.loads((mgr_dir / "root_lock.json").read_text())["variants"]
+          mgr_checks = {}
+          for flv in ("bakasu", "kernelsu", "ksun", "sukisu", "kowsu", "finasu"):
+              exp = lock[flv]
+              apk_path = mgr_dir / exp["manager_apk"]
+              apk_ok = apk_path.is_file() and apk_path.stat().st_size == exp["manager_apk_bytes"]
+              fdir = bakasu_dir if flv == "bakasu" else next(dl.glob(f"tarostream-6.12.120-{flv}-*"))
+              meta = json.loads((fdir / "boot/root_metadata.json").read_text())
+              sha_ok = (meta.get("ksu_commit") == exp["kernel_commit"]) or (flv == "bakasu" and bool(meta.get("ksu_commit")))
+              ok_m = apk_ok and sha_ok
+              all_ok = all_ok and ok_m
+              mgr_checks[flv] = {
+                  "manager_apk": exp["manager_apk"],
+                  "apk_present": apk_ok,
+                  "kernel_commit": meta.get("ksu_commit"),
+                  "expected_commit": exp["kernel_commit"],
+                  "ci_run_id": exp["ci_run_id"],
+                  "matched": ok_m,
+              }
+          summary["managers_version_match"] = mgr_checks
           summary["all_7_parity_passed"] = all_ok
           Path("kmi_parity_report.json").write_text(json.dumps(summary, indent=2))
           print(json.dumps(summary, indent=2))
