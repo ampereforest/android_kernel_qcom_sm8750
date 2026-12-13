@@ -1,4 +1,4 @@
-# Tarostream 6.12.120 — Xiaomi 15 (dada / SM8750) ColorOS 17 v9.0 (android16-6.12)
+# Tarostream 6.12.x (6.12.121) — Xiaomi 15 (dada / SM8750) ColorOS 17 v9.9 (android16-6.12)
 # Applied on top of arch/arm64/configs/gki_defconfig
 
 # Branding & Version (matches ksud parse_kmi regex -> android16-6.12)
@@ -24,6 +24,14 @@ CONFIG_ARM64_AMU_EXTN=y
 CONFIG_CPU_IDLE_GOV_TEO=y
 CONFIG_LRU_GEN=y
 CONFIG_LRU_GEN_ENABLED=y
+# CONFIG_LRU_GEN_STATS is not set
+# Zero-loop RAM optimization: never enable KSM (ksmd burns CPU/heat), default ZRAM to denser zstd
+# CONFIG_KSM is not set
+CONFIG_ZRAM_BACKEND_ZSTD=y
+CONFIG_ZRAM_DEF_COMP_ZSTD=y
+# CONFIG_ZRAM_DEF_COMP_LZORLE is not set
+# CONFIG_ZRAM_DEF_COMP_LZ4 is not set
+CONFIG_ZRAM_DEF_COMP="zstd"
 CONFIG_CGROUP_FREEZER=y
 CONFIG_CGROUP_CPUACCT=y
 CONFIG_FAIR_GROUP_SCHED=y

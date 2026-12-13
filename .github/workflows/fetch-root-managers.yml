@@ -4,7 +4,7 @@ on:
   workflow_dispatch:
   push:
     branches:
-      - tarostream-6.12.120
+      - tarostream-6.12.x
     paths:
       - '.github/workflows/fetch-root-managers.yml'
 
@@ -188,6 +188,6 @@ jobs:
       - name: Upload All 7 Latest CI Manager APKs Artifact
         uses: actions/upload-artifact@v4
         with:
-          name: tarostream-6.12.120-ci-managers-7variants-${{ github.run_number }}
+          name: tarostream-6.12.121-ci-managers-7variants-${{ github.run_number }}
           path: managers/
           retention-days: 14

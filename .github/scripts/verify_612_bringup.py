@@ -55,8 +55,12 @@ REQUIRED_KCONFIGS = [
     ("CONFIG_SHUFFLE_PAGE_ALLOCATOR", "y"),
     ("CONFIG_ZRAM_MULTI_COMP", "y"),
     ("CONFIG_ZSTD_COMPRESS", "y"),
+    ("CONFIG_ZRAM_BACKEND_ZSTD", "y"),
+    ("CONFIG_ZRAM_DEF_COMP_ZSTD", "y"),
     ("CONFIG_LRU_GEN", "y"),
     ("CONFIG_LRU_GEN_ENABLED", "y"),
+    ("CONFIG_LRU_GEN_STATS", None),
+    ("CONFIG_KSM", None),
     ("CONFIG_SYSVIPC", "y"),
     ("CONFIG_POSIX_MQUEUE", "y"),
     ("CONFIG_IPC_NS", "y"),
@@ -238,7 +242,7 @@ def main():
     ap.add_argument("--config", required=True, type=Path)
     ap.add_argument("--symvers", action="append", default=[])
     ap.add_argument("--ko-dir", action="append", default=[])
-    ap.add_argument("--expected-vermagic-prefix", default="6.12.120-android16-4k-tarostream")
+    ap.add_argument("--expected-vermagic-prefix", default="6.12.121-android16-4k-tarostream")
     ap.add_argument("--llvm-objdump", default="llvm-objdump")
     ap.add_argument("--llvm-nm", default="llvm-nm")
     ap.add_argument("--llvm-objcopy", default="llvm-objcopy")
