@@ -955,7 +955,7 @@ jobs:
             SUSFS_DIR="${RUNNER_TEMP}/susfs4ksu"
             rm -rf "$SUSFS_DIR"
             git clone --single-branch -b gki-android16-6.12 https://gitlab.com/simonpunk/susfs4ksu.git "$SUSFS_DIR"
-            git -C "$SUSFS_DIR" checkout -q 395a8c0c88d348e9fe7c14f66a456fde4653287c
+            git -C "$SUSFS_DIR" checkout -q d76cbfa9b467183868bccb0dc7e202e6eefb4327
             PATCH="${SUSFS_DIR}/kernel_patches/KernelSU/10_enable_susfs_for_ksu.patch"
             echo "Applying 10_enable_susfs_for_ksu.patch to ${ROOT_DIR_NAME}"
             (cd "$ROOT_DIR" && patch -p1 < "$PATCH")
