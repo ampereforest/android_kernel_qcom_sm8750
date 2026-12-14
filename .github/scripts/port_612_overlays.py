@@ -200,53 +200,6 @@ source "$(KCONFIG_EXT_PREFIX)drivers/input/fingerprint/mi_fp/Kconfig"
         mt = re.sub(r'source\s+"drivers/', 'source "$(KCONFIG_EXT_PREFIX)drivers/', mt)
         mca_k.write_text(mt)
 
-    # 5b. Fix Xiaomi 15 (dada) ADSP_PROP_ID_TYPEC_PD_DOMAIN (0x21000) off-by-one enum:
-    # Stock Xiaomi 15 ADSP firmware has an extra VDM slot at 0x2100b right after
-    # ADSP_PROP_ID_TYPEC_VDM_CMD_REVERSE_AUTHEN (0x2100a), placing RESET_VSAFE0V at
-    # 0x2100c, REQUEST_PD_DR at 0x2100d, PD_VERIFED at 0x21011, TYPEC_MODE at 0x21016,
-    # OTG_PLUGIN_STATUS at 0x21021, and CC_TOGGLE at 0x21022 (fixes OTG cc_toggle!).
-    mca_glink_headers = list((dodge_qcom / "drivers/power/supply/mca").rglob("mca_adsp_glink.h"))
-    assert mca_glink_headers, "mca_adsp_glink.h not found under drivers/power/supply/mca"
-    for gh in mca_glink_headers:
-        gt = gh.read_text(errors="replace")
-        if "ADSP_PROP_ID_TYPEC_VDM_CMD_DADA_RESERVED" not in gt:
-            anchor = "\tADSP_PROP_ID_TYPEC_VDM_CMD_REVERSE_AUTHEN,\n"
-            assert anchor in gt, f"Missing anchor in {gh}"
-            gt = gt.replace(
-                anchor,
-                anchor + "\tADSP_PROP_ID_TYPEC_VDM_CMD_DADA_RESERVED,\n",
-                1,
-            )
-            gh.write_text(gt)
-        # Verify exact stock dada 0x21000 enum numbering statically
-        cur_val = None
-        vals = {}
-        for line in gt.splitlines():
-            s = line.strip()
-            if s.startswith("ADSP_PROP_ID_TYPEC_PD_DOMAIN"):
-                cur_val = 0x21000
-                vals["ADSP_PROP_ID_TYPEC_PD_DOMAIN"] = cur_val
-            elif cur_val is not None:
-                if s.startswith("};"):
-                    break
-                if s.startswith("ADSP_PROP_ID_TYPEC_"):
-                    cur_val += 1
-                    name = s.split(",")[0].split("=")[0].strip()
-                    vals[name] = cur_val
-        expected = {
-            "ADSP_PROP_ID_TYPEC_VDM_CMD_REQUEST_PD_DR": 0x2100D,
-            "ADSP_PROP_ID_TYPEC_PD_VERIFED": 0x21011,
-            "ADSP_PROP_ID_TYPEC_TYPEC_MODE": 0x21016,
-            "ADSP_PROP_ID_TYPEC_CC_ORIENTATION": 0x21017,
-            "ADSP_PROP_ID_TYPEC_OTG_PLUGIN_STATUS": 0x21021,
-            "ADSP_PROP_ID_TYPEC_CC_TOGGLE": 0x21022,
-            "ADSP_PROP_ID_TYPEC_GEAR_SHIFT": 0x21029,
-        }
-        for k, exp in expected.items():
-            got = vals.get(k)
-            assert got == exp, f"{gh}: {k} expected 0x{exp:x}, got {got}"
-        print(f"[overlay] Aligned dada 0x21000 PD/Type-C ADSP enum in {gh} (CC_TOGGLE=0x21022 verified)")
-
     # 6. Patch panel_event_notifier.h with Xiaomi thermal, fingerprint & HBM events
     pen_h = dodge_qcom / "include/linux/soc/qcom/panel_event_notifier.h"
     if pen_h.exists():
