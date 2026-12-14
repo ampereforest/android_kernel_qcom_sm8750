@@ -156,14 +156,17 @@ SKIP_WF_SUBSTRS = (
 )
 
 
-def find_matching_run(canonical, branch, art_candidates, headers):
+def find_matching_runs(canonical, branch, art_candidates, headers, max_hits=6):
     """
-    Two-pass artifact-gated resolver:
-      Pass 1 (strict):   queries ?status=success for latest successful CI run that
-                         actually contains a non-expired matching Manager APK artifact.
-      Pass 2 (fallback): only if zero full-success runs have a non-expired Manager APK
-                         in the last 60 completed runs, picks the newest completed run
-                         that still uploaded a non-expired matching Manager APK artifact.
+    Two-pass artifact-gated resolver returning up to max_hits candidate
+    (run, art, mode) tuples in newest-first order so transient/broken artifact
+    downloads on a single run can safely fall back to the next matched run
+    while preserving 100% kernel<->manager head_sha parity.
+      Pass 1 (strict):   queries ?status=success for latest successful CI runs
+                         containing a non-expired matching Manager APK artifact.
+      Pass 2 (fallback): only if zero full-success runs have a non-expired Manager
+                         APK in the last 60 completed runs, picks newest completed
+                         runs with a non-expired matching Manager APK artifact.
     """
     art_cache = {}
 
@@ -180,6 +183,8 @@ def find_matching_run(canonical, branch, art_candidates, headers):
         return None
 
     def scan_status(status_filter, mode_label):
+        hits = []
+        seen_runs = set()
         for page in (1, 2):
             url = (
                 f"https://api.github.com/repos/{canonical}/actions/runs"
@@ -187,25 +192,29 @@ def find_matching_run(canonical, branch, art_candidates, headers):
             )
             batch = api_get(url, headers).get("workflow_runs", [])
             for run in batch:
+                rid = run["id"]
+                if rid in seen_runs:
+                    continue
+                seen_runs.add(rid)
                 wf_name = (run.get("name") or "").lower()
                 if any(sk in wf_name for sk in SKIP_WF_SUBSTRS):
                     continue
-                m = get_manager_art(run["id"])
+                m = get_manager_art(rid)
                 if m:
-                    return run, m, mode_label or f"fallback_{run.get('conclusion', 'completed')}"
+                    hits.append((run, m, mode_label or f"fallback_{run.get('conclusion', 'completed')}"))
+                    if len(hits) >= max_hits:
+                        return hits
             if len(batch) < 30:
                 break
-        return None
+        return hits
 
-    # Pass 1: strictly status=success (GitHub API filters conclusion=success directly)
-    hit = scan_status("success", "strict_success")
-    if hit:
-        return hit
+    hits = scan_status("success", "strict_success")
+    if hits:
+        return hits
 
-    # Pass 2: fallback to completed run with valid non-expired Manager artifact
-    hit = scan_status("completed", None)
-    if hit:
-        return hit
+    hits = scan_status("completed", None)
+    if hits:
+        return hits
 
     raise RuntimeError(
         f"No non-expired CI Manager artifact {art_candidates} found on {canonical} ({branch})"
@@ -231,8 +240,78 @@ def pick_apk(apks):
     return sorted(apks, key=score, reverse=True)[0]
 
 
-def download_and_verify_apk(canonical, run_id, art_name, prefix, out_dir, work_dir):
-    dl_url = f"https://nightly.link/{canonical}/actions/runs/{run_id}/{art_name}.zip"
+def _download_artifact_zip(canonical, run_id, art, zpath, headers):
+    """
+    Download GitHub Actions artifact zip resiliently:
+      1. Direct GitHub REST API `archive_download_url` (resolving 302 Location
+         with Bearer token first, then streaming presigned Azure Blob URL without
+         auth header) — bypasses nightly.link outages completely whenever the
+         token is authorized.
+      2. Hardened `nightly.link` fallback with exponential backoff & `--retry-all-errors`.
+    """
+    auth_hdr = headers.get("Authorization")
+    api_url = art.get("archive_download_url") or (
+        f"https://api.github.com/repos/{canonical}/actions/artifacts/{art['id']}/zip"
+    )
+
+    if auth_hdr:
+        try:
+            r_hdr = subprocess.run(
+                [
+                    "curl", "-sSI", "--connect-timeout", "20", "--max-time", "30",
+                    "-H", auth_hdr,
+                    "-H", "Accept: application/vnd.github+json",
+                    api_url,
+                ],
+                capture_output=True, text=True, check=False,
+            )
+            loc = None
+            status_line = (r_hdr.stdout.splitlines() or [""])[0]
+            for ln in r_hdr.stdout.splitlines():
+                if ln.lower().startswith("location:"):
+                    loc = ln.split(":", 1)[1].strip()
+                    break
+            if loc:
+                print(f"  downloading manager APK via GitHub API artifact {art['id']} (redirected blob)", flush=True)
+                r_dl = subprocess.run(
+                    [
+                        "curl", "-fSL", "--retry", "5", "--retry-delay", "3",
+                        "--retry-all-errors", "--connect-timeout", "30",
+                        loc, "-o", str(zpath),
+                    ],
+                    capture_output=True, text=True, check=False,
+                )
+                if r_dl.returncode == 0 and zpath.is_file() and zipfile.is_zipfile(zpath):
+                    return api_url
+                print(f"  [WARN] GitHub API blob fetch failed rc={r_dl.returncode}: {r_dl.stderr.strip()[-160:]}", flush=True)
+            else:
+                print(f"  [INFO] GitHub API artifact {art['id']} non-redirect ({status_line.strip()}); trying nightly.link", flush=True)
+        except Exception as exc:
+            print(f"  [WARN] GitHub API artifact fetch exception: {exc}; trying nightly.link", flush=True)
+
+    dl_url = f"https://nightly.link/{canonical}/actions/runs/{run_id}/{art['name']}.zip"
+    for attempt in range(1, 5):
+        zpath.unlink(missing_ok=True)
+        print(f"  downloading manager APK (nightly.link attempt {attempt}/4): {dl_url}", flush=True)
+        r = subprocess.run(
+            [
+                "curl", "-fSL", "--retry", "3", "--retry-delay", "4",
+                "--retry-all-errors", "--connect-timeout", "30", "--max-time", "180",
+                dl_url, "-o", str(zpath),
+            ],
+            capture_output=True, text=True, check=False,
+        )
+        if r.returncode == 0 and zpath.is_file() and zipfile.is_zipfile(zpath):
+            return dl_url
+        print(f"  [WARN] nightly.link attempt {attempt} failed rc={r.returncode}: {r.stderr.strip()[-160:]}", flush=True)
+        if attempt < 4:
+            time.sleep(attempt * 5)
+
+    raise RuntimeError(f"Both GitHub API and nightly.link failed for {canonical} run={run_id} art={art['name']}")
+
+
+def download_and_verify_apk(canonical, run_id, art, prefix, out_dir, work_dir, headers):
+    art_name = art["name"]
     vdir = work_dir / prefix.lower()
     if vdir.exists():
         shutil.rmtree(vdir)
@@ -240,11 +319,7 @@ def download_and_verify_apk(canonical, run_id, art_name, prefix, out_dir, work_d
     ext_dir.mkdir(parents=True, exist_ok=True)
     zpath = vdir / "artifact.zip"
 
-    print(f"  downloading manager APK: {dl_url}", flush=True)
-    subprocess.run(
-        ["curl", "-fL", "--retry", "4", "--retry-delay", "3", "--connect-timeout", "30", dl_url, "-o", str(zpath)],
-        check=True,
-    )
+    _download_artifact_zip(canonical, run_id, art, zpath, headers)
     subprocess.run(["unzip", "-oq", str(zpath), "-d", str(ext_dir)], check=True)
 
     apks = list(ext_dir.rglob("*.apk"))
@@ -343,17 +418,44 @@ def main():
         repo_info = api_get(f"https://api.github.com/repos/{v['repo']}", headers)
         canonical = repo_info["full_name"]
 
-        run, art, mode = find_matching_run(canonical, v["branch"], v["artifact_candidates"], headers)
+        candidates = find_matching_runs(canonical, v["branch"], v["artifact_candidates"], headers)
+        chosen = None
+        apk_fname = None
+        apk_bytes = 0
+        apk_sha256 = None
+        last_dl_err = None
+
+        for idx, (cand_run, cand_art, cand_mode) in enumerate(candidates, 1):
+            cand_sha = cand_run["head_sha"]
+            cand_rid = cand_run["id"]
+            print(
+                f"  [candidate {idx}/{len(candidates)}] canonical={canonical} mode={cand_mode} run={cand_rid} "
+                f"conclusion={cand_run.get('conclusion')} sha={cand_sha[:12]} artifact={cand_art['name']} "
+                f"({cand_art.get('size_in_bytes', 0):,} B)",
+                flush=True,
+            )
+            if args.download_dir and not args.dry_run:
+                try:
+                    apk_fname, apk_bytes, apk_sha256 = download_and_verify_apk(
+                        canonical, cand_rid, cand_art, v["apk_prefix"], args.download_dir, work_dir, headers
+                    )
+                    chosen = (cand_run, cand_art, cand_mode)
+                    break
+                except Exception as exc:
+                    last_dl_err = exc
+                    print(f"  [FALLBACK-RUN] run={cand_rid} download failed ({exc}); trying older matched run...", flush=True)
+            else:
+                chosen = (cand_run, cand_art, cand_mode)
+                break
+
+        if chosen is None:
+            raise RuntimeError(f"[{flv}] All {len(candidates)} matched CI runs failed APK download: {last_dl_err}")
+
+        run, art, mode = chosen
         matched_sha = run["head_sha"]
         run_id = run["id"]
         run_url = run["html_url"]
         dl_url = f"https://nightly.link/{canonical}/actions/runs/{run_id}/{art['name']}.zip"
-
-        print(
-            f"  canonical={canonical} mode={mode} run={run_id} conclusion={run.get('conclusion')} "
-            f"sha={matched_sha[:12]} artifact={art['name']} ({art.get('size_in_bytes', 0):,} B)",
-            flush=True,
-        )
 
         checkout_repo_url = f"https://github.com/{canonical}.git"
         checkout_branch = v["branch"]
@@ -371,14 +473,6 @@ def main():
                 use_susfs = fork_res["use_susfs"]
             else:
                 use_susfs = False
-
-        apk_fname = None
-        apk_bytes = 0
-        apk_sha256 = None
-        if args.download_dir and not args.dry_run:
-            apk_fname, apk_bytes, apk_sha256 = download_and_verify_apk(
-                canonical, run_id, art["name"], v["apk_prefix"], args.download_dir, work_dir
-            )
 
         entry = {
             "flavor": flv,
