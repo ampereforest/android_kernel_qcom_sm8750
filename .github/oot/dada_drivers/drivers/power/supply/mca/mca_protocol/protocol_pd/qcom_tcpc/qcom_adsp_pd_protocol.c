@@ -55,9 +55,38 @@ struct adsp_protocol_pd_data {
 	int			verify_process;
 };
 
+/*
+ * Xiaomi ADSP firmware revisions shift properties inside 0x21000
+ * (ADSP_PROP_ID_TYPEC_PD_DOMAIN):
+ *   0 = HyperOS 2/3 / release3 (CC_TOGGLE=0x21021, PDO=0x21011)
+ *   1 = HyperOS 4 early OS4.0.0.11 (+1 after REVERSE_AUTHEN: CC_TOGGLE=0x21022)
+ *   2 = HyperOS 4 OS4.0.8.0+ (+1 after REVERSE_AUTHEN, +2 after ADAPTER_ID:
+ *       PDO=0x21014, PPS_APDO_MAX=0x21017, CC_TOGGLE=0x21024, GEAR_SHIFT=0x2102b)
+ */
+static int pd_fw_layout;
+module_param(pd_fw_layout, int, 0644);
+MODULE_PARM_DESC(pd_fw_layout,
+		 "ADSP Type-C/PD enum layout (0=HyperOS 2/3, 1=OS4 early, 2=OS4.0.8+)");
+
+static inline u32 adsp_pd_prop(u32 base_prop)
+{
+	if (pd_fw_layout <= 0)
+		return base_prop;
+
+	if (base_prop >= ADSP_PROP_ID_TYPEC_ADAPTER_SVID &&
+	    base_prop <= ADSP_PROP_ID_TYPEC_GEAR_SHIFT)
+		return base_prop + (pd_fw_layout >= 2 ? 3 : 1);
+
+	if (base_prop >= ADSP_PROP_ID_TYPEC_VDM_CMD_RESET_VSAFE0V &&
+	    base_prop <= ADSP_PROP_ID_TYPEC_ADAPTER_ID)
+		return base_prop + 1;
+
+	return base_prop;
+}
+
 static int adsp_pd_read_u32(u32 prop, u32 *val)
 {
-	return mca_adsp_glink_read_prop(prop, val, sizeof(*val));
+	return mca_adsp_glink_read_prop(adsp_pd_prop(prop), val, sizeof(*val));
 }
 
 /*
@@ -68,12 +97,12 @@ static int adsp_pd_read_u32(u32 prop, u32 *val)
  */
 static int adsp_pd_read_bool(u32 prop, bool *val)
 {
-	return mca_adsp_glink_read_prop(prop, val, sizeof(*val));
+	return mca_adsp_glink_read_prop(adsp_pd_prop(prop), val, sizeof(*val));
 }
 
 static int adsp_pd_write_u32(u32 prop, u32 val)
 {
-	return mca_adsp_glink_write_prop(prop, &val, sizeof(val));
+	return mca_adsp_glink_write_prop(adsp_pd_prop(prop), &val, sizeof(val));
 }
 
 /* The single-byte properties are written as narrowly as they are read. */
@@ -81,7 +110,7 @@ static int adsp_pd_write_bool(u32 prop, bool val)
 {
 	u8 raw = val;
 
-	return mca_adsp_glink_write_prop(prop, &raw, sizeof(raw));
+	return mca_adsp_glink_write_prop(adsp_pd_prop(prop), &raw, sizeof(raw));
 }
 
 static int adsp_pd_protocol_get_pps_max_power(u32 *max_power, void *data)
@@ -90,7 +119,7 @@ static int adsp_pd_protocol_get_pps_max_power(u32 *max_power, void *data)
 	 * This is a write of the current value: only the return code says
 	 * how the firmware took it, and *max_power is not updated.
 	 */
-	return mca_adsp_glink_write_prop(ADSP_PROP_ID_TYPEC_PPS_POWER_MAX,
+	return mca_adsp_glink_write_prop(adsp_pd_prop(ADSP_PROP_ID_TYPEC_PPS_POWER_MAX),
 					 max_power, sizeof(*max_power));
 }
 
@@ -127,7 +156,7 @@ static int adsp_pd_protocol_select_pps_pdo(u32 vbus_mv, u32 ibus_ma,
 	req = (vbus_mv / ADSP_PPS_VOLT_STEP_MV) << ADSP_PPS_VOLT_SHIFT |
 	      (ibus_ma / ADSP_PPS_CURR_STEP_MA);
 
-	return mca_adsp_glink_write_prop(ADSP_PROP_ID_TYPEC_PPS_REQ, &req,
+	return mca_adsp_glink_write_prop(adsp_pd_prop(ADSP_PROP_ID_TYPEC_PPS_REQ), &req,
 					 sizeof(req));
 }
 
@@ -181,7 +210,7 @@ static int adsp_pd_protocol_get_pps_status(u32 *volt, u32 *curr, void *data)
 	u32 status = 0;
 	int rc;
 
-	rc = mca_adsp_glink_read_prop(ADSP_PROP_ID_TYPEC_PPS_STATUS, &status,
+	rc = mca_adsp_glink_read_prop(adsp_pd_prop(ADSP_PROP_ID_TYPEC_PPS_STATUS), &status,
 				      sizeof(status));
 	if (rc)
 		return rc;
@@ -351,7 +380,7 @@ static int adsp_pd_protocol_request_vdm_cmd(enum uvdm_state cmd, u32 *data_out,
 		break;
 	}
 
-	return mca_adsp_glink_write_prop(prop, data_out, size);
+	return mca_adsp_glink_write_prop(adsp_pd_prop(prop), data_out, size);
 }
 
 /**
@@ -475,7 +504,7 @@ static int adsp_pd_protocol_get_pdos(struct pd_pdo *pdo, int size, void *data)
 	if (size < 0 || size * sizeof(*pdo) > MCA_GLINK_DATA_MAX)
 		return -EINVAL;
 
-	rc = mca_adsp_glink_read_prop(ADSP_PROP_ID_TYPEC_PDO, pdo,
+	rc = mca_adsp_glink_read_prop(adsp_pd_prop(ADSP_PROP_ID_TYPEC_PDO), pdo,
 				      size * sizeof(*pdo));
 	if (rc)
 		return rc;
