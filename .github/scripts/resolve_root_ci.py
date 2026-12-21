@@ -393,6 +393,48 @@ def resolve_susfs_fork_if_aligned(canonical, matched_sha, fork_repo, fork_branch
     return None
 
 
+
+SUSFS_PATCH_REV = "d76cbfa9b467183868bccb0dc7e202e6eefb4327"
+
+
+def susfs_patch(work_dir):
+    """Resolve the same pinned patch that the kernel integration step uses."""
+    source = work_dir / "susfs-preflight"
+    source.mkdir(parents=True, exist_ok=True)
+    subprocess.run(["git", "init", "-q", str(source)], check=True, timeout=30)
+    subprocess.run([
+        "git", "-C", str(source), "fetch", "--depth=1",
+        "https://gitlab.com/simonpunk/susfs4ksu.git", SUSFS_PATCH_REV,
+    ], check=True, timeout=120)
+    subprocess.run(["git", "-C", str(source), "checkout", "-q", "--detach", "FETCH_HEAD"],
+                   check=True, timeout=30)
+    patch = source / "kernel_patches/KernelSU/10_enable_susfs_for_ksu.patch"
+    if not patch.is_file():
+        raise RuntimeError(f"Pinned SUSFS patch missing: {patch}")
+    return patch
+
+
+def kernel_susfs_compatible(canonical, sha, patch, work_dir):
+    """Reject mismatched source/patch pairs before selecting their manager APK."""
+    source = work_dir / "kernelsu-preflight"
+    if source.exists():
+        shutil.rmtree(source)
+    source.mkdir(parents=True)
+    subprocess.run(["git", "init", "-q", str(source)], check=True, timeout=30)
+    subprocess.run([
+        "git", "-C", str(source), "fetch", "--depth=1",
+        f"https://github.com/{canonical}.git", sha,
+    ], check=True, timeout=120)
+    subprocess.run(["git", "-C", str(source), "checkout", "-q", "--detach", "FETCH_HEAD"],
+                   check=True, timeout=30)
+    result = subprocess.run(["patch", "--dry-run", "--batch", "--forward", "-p1", "-i", str(patch)],
+                            cwd=source, text=True, capture_output=True, timeout=60)
+    if result.returncode:
+        print(f"  [SUSFS-INCOMPATIBLE] {sha[:12]}: {result.stdout[-1200:]}", flush=True)
+        return False
+    return True
+
+
 def main():
     ap = argparse.ArgumentParser(description="Artifact-gated CI resolver for all 6 Tarostream root variants")
     ap.add_argument("--dry-run", action="store_true", help="Resolve & print all 6 variants without downloading APKs")
@@ -404,9 +446,11 @@ def main():
 
     headers = get_auth_headers()
     work_dir = pathlib.Path(os.environ.get("RUNNER_TEMP", "/tmp")) / "root_resolver_work"
+    work_dir.mkdir(parents=True, exist_ok=True)
     if args.download_dir:
         args.download_dir.mkdir(parents=True, exist_ok=True)
-        work_dir.mkdir(parents=True, exist_ok=True)
+    pinned_susfs = None
+    compatibility = {}
 
     resolved = {}
     matrix_include = []
@@ -434,6 +478,16 @@ def main():
                 f"({cand_art.get('size_in_bytes', 0):,} B)",
                 flush=True,
             )
+            if v["apply_susfs_patch"]:
+                if pinned_susfs is None:
+                    pinned_susfs = susfs_patch(work_dir)
+                if cand_sha not in compatibility:
+                    compatibility[cand_sha] = kernel_susfs_compatible(
+                        canonical, cand_sha, pinned_susfs, work_dir
+                    )
+                if not compatibility[cand_sha]:
+                    last_dl_err = f"SUSFS patch incompatible with {cand_sha}"
+                    continue
             if args.download_dir and not args.dry_run:
                 try:
                     apk_fname, apk_bytes, apk_sha256 = download_and_verify_apk(
@@ -449,7 +503,7 @@ def main():
                 break
 
         if chosen is None:
-            raise RuntimeError(f"[{flv}] All {len(candidates)} matched CI runs failed APK download: {last_dl_err}")
+            raise RuntimeError(f"[{flv}] All {len(candidates)} matched CI candidates failed compatibility or APK download: {last_dl_err}")
 
         run, art, mode = chosen
         matched_sha = run["head_sha"]
