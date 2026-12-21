@@ -39,7 +39,7 @@ concurrency:
 jobs:
   resolve-root-sources:
     name: Resolve 6 Root Variants (Artifact-Gated CI Match + Bundle Managers)
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 15
     outputs:
       bakasu_repo: ${{ steps.resolve.outputs.bakasu_repo }}
@@ -85,7 +85,7 @@ jobs:
   build-612-bakasu:
     name: Build 6.12.121 Full + SM8750 + OOT + Oplus Bridges (BakaSU)
     needs: [resolve-root-sources]
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 240
 
     steps:
@@ -687,7 +687,7 @@ jobs:
 
   build-612-clean-droidspaces:
     name: Build 6.12.121 GKI Image-clean-droidspaces + AnyKernel3 (Clean DroidSpaces-Only)
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 120
 
     steps:
@@ -876,7 +876,7 @@ jobs:
   build-612-root-variants:
     name: Build 6.12.121 GKI (${{ matrix.display_name }})
     needs: [resolve-root-sources]
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 120
     strategy:
       fail-fast: false
@@ -1120,7 +1120,7 @@ jobs:
   verify-kmi-parity:
     name: Verify 7-Variant KMI, MODVERSIONS CRC, Manager Match & 0-NEON Parity
     needs: [resolve-root-sources, build-612-bakasu, build-612-clean-droidspaces, build-612-root-variants]
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 25
 
     steps:
