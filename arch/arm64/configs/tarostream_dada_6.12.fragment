@@ -132,3 +132,7 @@ CONFIG_KSU_SUSFS_SPOOF_CMDLINE_OR_BOOTCONFIG=y
 CONFIG_KSU_SUSFS_OPEN_REDIRECT=y
 CONFIG_KSU_SUSFS_SUS_MAP=y
 CONFIG_NOMOUNT=y
+
+# DIAGNOSTIC BRANCH ONLY: name the owner of every kernel page. Costs RAM, never merge into tarostream-6.12.x
+CONFIG_PAGE_OWNER=y
+CONFIG_CMDLINE="console=ttynull page_owner=on cgroup_disable=pressure kasan.stacktrace=off kvm-arm.mode=protected bootconfig"
