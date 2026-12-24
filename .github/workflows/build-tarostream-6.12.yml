@@ -79,7 +79,7 @@ jobs:
           # nightly.link can be down for hours: after 5 minutes reuse the managers of the last good run.
           if ! resolve timeout 300; then
             echo "::warning::Live resolution failed, using the managers and root commits of the last successful run"
-            LAST=$(gh run list -R "${GITHUB_REPOSITORY}" -w "${GITHUB_WORKFLOW}" -s success -L 1 --json databaseId --jq '.[0].databaseId')
+            LAST=$(gh run list -R "${GITHUB_REPOSITORY}" -w build-tarostream-6.12.yml -s success -L 1 --json databaseId --jq '.[0].databaseId')
             rm -rf "${GITHUB_WORKSPACE}/managers"
             gh run download "${LAST}" -R "${GITHUB_REPOSITORY}" -n managers -D "${GITHUB_WORKSPACE}/managers"
             EXTRA=(--from-lock "${GITHUB_WORKSPACE}/managers")
