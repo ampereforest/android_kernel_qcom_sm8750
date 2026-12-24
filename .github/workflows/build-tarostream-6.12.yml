@@ -31,6 +31,7 @@ on:
 
 permissions:
   contents: read
+  actions: read
 
 concurrency:
   group: tarostream-612-${{ github.ref }}
@@ -67,11 +68,23 @@ jobs:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           set -euo pipefail
-          python3 .github/scripts/resolve_root_ci.py \
-            --download-dir "${GITHUB_WORKSPACE}/managers" \
-            --out-json "${GITHUB_WORKSPACE}/managers/root_lock.json" \
-            --github-output "${GITHUB_OUTPUT}" \
-            --step-summary "${GITHUB_STEP_SUMMARY}"
+          resolve() {
+            "$@" python3 .github/scripts/resolve_root_ci.py \
+              --download-dir "${GITHUB_WORKSPACE}/managers" \
+              --out-json "${GITHUB_WORKSPACE}/managers/root_lock.json" \
+              --github-output "${GITHUB_OUTPUT}" \
+              --step-summary "${GITHUB_STEP_SUMMARY}" "${EXTRA[@]}"
+          }
+          EXTRA=()
+          # nightly.link can be down for hours: after 5 minutes reuse the managers of the last good run.
+          if ! resolve timeout 300; then
+            echo "::warning::Live resolution failed, using the managers and root commits of the last successful run"
+            LAST=$(gh run list -R "${GITHUB_REPOSITORY}" -w "${GITHUB_WORKFLOW}" -s success -L 1 --json databaseId --jq '.[0].databaseId')
+            rm -rf "${GITHUB_WORKSPACE}/managers"
+            gh run download "${LAST}" -R "${GITHUB_REPOSITORY}" -n managers -D "${GITHUB_WORKSPACE}/managers"
+            EXTRA=(--from-lock "${GITHUB_WORKSPACE}/managers")
+            resolve env
+          fi
           ls -lh "${GITHUB_WORKSPACE}/managers/"
           cat "${GITHUB_WORKSPACE}/managers/SHA256SUMS.txt"
 

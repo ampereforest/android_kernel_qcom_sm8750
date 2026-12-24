@@ -435,6 +435,79 @@ def kernel_susfs_compatible(canonical, sha, patch, work_dir):
     return True
 
 
+def matrix_entry(entry):
+    return {
+        "flavor": entry["flavor"],
+        "display_name": entry["display_name"],
+        "repo": entry["kernel_repo"],
+        "branch": entry["kernel_branch"],
+        "commit": entry["kernel_commit"],
+        "dir_name": entry["dir_name"],
+        "use_susfs": entry["use_susfs"],
+        "apply_susfs_patch": entry["apply_susfs_patch"],
+        "manager_run_id": str(entry["ci_run_id"]),
+        "manager_head_sha": entry["manager_head_sha"],
+        "manager_apk": entry["manager_apk"] or "",
+        "manager_apk_sha256": entry["manager_apk_sha256"] or "",
+    }
+
+
+def load_lock(lock_dir):
+    """Resolved variants of an earlier run; every manager APK must still have its recorded SHA-256."""
+    resolved = json.loads((lock_dir / "root_lock.json").read_text())["variants"]
+    for entry in resolved.values():
+        digest = hashlib.sha256((lock_dir / entry["manager_apk"]).read_bytes()).hexdigest()
+        if digest != entry["manager_apk_sha256"]:
+            raise RuntimeError(f"[{entry['flavor']}] {entry['manager_apk']} does not match the lock")
+        entry["resolution_mode"] = "last_good_lock"
+    return resolved
+
+
+def write_outputs(args, resolved):
+    manifest = list(resolved.values())
+    matrix_include = [matrix_entry(entry) for entry in manifest if entry["flavor"] != "bakasu"]
+    assert len(resolved) == 6, f"Expected 6 resolved root variants, got {len(resolved)}"
+
+    if args.download_dir and not args.dry_run:
+        (args.download_dir / "MANIFEST.json").write_text(json.dumps(manifest, indent=2) + "\n")
+        (args.download_dir / "SHA256SUMS.txt").write_text(
+            "".join(f"{m['manager_apk_sha256']}  {m['manager_apk']}\n" for m in manifest)
+        )
+
+    if args.out_json:
+        args.out_json.parent.mkdir(parents=True, exist_ok=True)
+        args.out_json.write_text(json.dumps({"variants": resolved}, indent=2) + "\n")
+
+    if args.github_output:
+        bak = resolved["bakasu"]
+        with open(args.github_output, "a", encoding="utf-8") as gf:
+            gf.write(f"bakasu_repo={bak['kernel_repo']}\n")
+            gf.write(f"bakasu_branch={bak['kernel_branch']}\n")
+            gf.write(f"bakasu_sha={bak['kernel_commit']}\n")
+            gf.write(f"bakasu_run_id={bak['ci_run_id']}\n")
+            gf.write(f"bakasu_manager_apk={bak['manager_apk'] or ''}\n")
+            gf.write(f"bakasu_manager_sha256={bak['manager_apk_sha256'] or ''}\n")
+            gf.write(f"matrix_json={json.dumps({'include': matrix_include}, separators=(',', ':'))}\n")
+
+    if args.step_summary:
+        lines = [
+            "## Artifact-Gated Root Resolution (All 6 Kernel Variants <-> Matching Manager APKs)\n",
+            "| Flavor | Upstream Repo | Mode | CI Run | Kernel Commit | Manager APK | Size | SHA-256 |",
+            "|---|---|---|---|---|---|---:|---|",
+        ]
+        for m in manifest:
+            sz_str = f"{m['manager_apk_bytes']/1048576:.2f} MiB" if m["manager_apk_bytes"] else "-"
+            sha_str = f"`{m['manager_apk_sha256'][:16]}`" if m["manager_apk_sha256"] else "-"
+            apk_str = f"`{m['manager_apk']}`" if m["manager_apk"] else f"`{m['manager_artifact']}`"
+            lines.append(
+                f"| **{m['display_name']}** (`{m['flavor']}`) | `{m['upstream_repo']}` (`{m['upstream_branch']}`) | "
+                f"`{m['resolution_mode']}` | [{m['ci_run_id']}]({m['ci_run_url']}) | "
+                f"`{m['kernel_commit'][:12]}` | {apk_str} | {sz_str} | {sha_str} |"
+            )
+        with open(args.step_summary, "a", encoding="utf-8") as sf:
+            sf.write("\n".join(lines) + "\n")
+
+
 def main():
     ap = argparse.ArgumentParser(description="Artifact-gated CI resolver for all 6 Tarostream root variants")
     ap.add_argument("--dry-run", action="store_true", help="Resolve & print all 6 variants without downloading APKs")
@@ -442,7 +515,13 @@ def main():
     ap.add_argument("--out-json", type=pathlib.Path, default=None, help="Path to write root_lock.json")
     ap.add_argument("--github-output", type=pathlib.Path, default=None, help="Path to GITHUB_OUTPUT file")
     ap.add_argument("--step-summary", type=pathlib.Path, default=None, help="Path to GITHUB_STEP_SUMMARY file")
+    ap.add_argument("--from-lock", type=pathlib.Path, default=None, help="Reuse the managers artifact of an earlier run (offline)")
     args = ap.parse_args()
+
+    if args.from_lock:
+        write_outputs(args, load_lock(args.from_lock))
+        print(f"\n=== 6/6 ROOT VARIANTS TAKEN FROM LOCK {args.from_lock} ===", flush=True)
+        return
 
     headers = get_auth_headers()
     work_dir = pathlib.Path(os.environ.get("RUNNER_TEMP", "/tmp")) / "root_resolver_work"
@@ -453,8 +532,6 @@ def main():
     compatibility = {}
 
     resolved = {}
-    matrix_include = []
-    manifest = []
 
     for v in VARIANTS:
         flv = v["flavor"]
@@ -553,65 +630,8 @@ def main():
             "apply_susfs_patch": v["apply_susfs_patch"],
         }
         resolved[flv] = entry
-        manifest.append(entry)
 
-        if flv != "bakasu":
-            matrix_include.append({
-                "flavor": flv,
-                "display_name": v["display_name"],
-                "repo": checkout_repo_url,
-                "branch": checkout_branch,
-                "commit": checkout_commit,
-                "dir_name": v["dir_name"],
-                "use_susfs": use_susfs,
-                "apply_susfs_patch": v["apply_susfs_patch"],
-                "manager_run_id": str(run_id),
-                "manager_head_sha": matched_sha,
-                "manager_apk": apk_fname or "",
-                "manager_apk_sha256": apk_sha256 or "",
-            })
-
-    assert len(resolved) == 6, f"Expected 6 resolved root variants, got {len(resolved)}"
-
-    if args.download_dir and not args.dry_run:
-        (args.download_dir / "MANIFEST.json").write_text(json.dumps(manifest, indent=2) + "\n")
-        (args.download_dir / "SHA256SUMS.txt").write_text(
-            "".join(f"{m['manager_apk_sha256']}  {m['manager_apk']}\n" for m in manifest)
-        )
-
-    if args.out_json:
-        args.out_json.parent.mkdir(parents=True, exist_ok=True)
-        args.out_json.write_text(json.dumps({"variants": resolved}, indent=2) + "\n")
-
-    if args.github_output:
-        bak = resolved["bakasu"]
-        with open(args.github_output, "a", encoding="utf-8") as gf:
-            gf.write(f"bakasu_repo={bak['kernel_repo']}\n")
-            gf.write(f"bakasu_branch={bak['kernel_branch']}\n")
-            gf.write(f"bakasu_sha={bak['kernel_commit']}\n")
-            gf.write(f"bakasu_run_id={bak['ci_run_id']}\n")
-            gf.write(f"bakasu_manager_apk={bak['manager_apk'] or ''}\n")
-            gf.write(f"bakasu_manager_sha256={bak['manager_apk_sha256'] or ''}\n")
-            gf.write(f"matrix_json={json.dumps({'include': matrix_include}, separators=(',', ':'))}\n")
-
-    if args.step_summary:
-        lines = [
-            "## Artifact-Gated Root Resolution (All 6 Kernel Variants <-> Matching Manager APKs)\n",
-            "| Flavor | Upstream Repo | Mode | CI Run | Kernel Commit | Manager APK | Size | SHA-256 |",
-            "|---|---|---|---|---|---|---:|---|",
-        ]
-        for m in manifest:
-            sz_str = f"{m['manager_apk_bytes']/1048576:.2f} MiB" if m["manager_apk_bytes"] else "-"
-            sha_str = f"`{m['manager_apk_sha256'][:16]}`" if m["manager_apk_sha256"] else "-"
-            apk_str = f"`{m['manager_apk']}`" if m["manager_apk"] else f"`{m['manager_artifact']}`"
-            lines.append(
-                f"| **{m['display_name']}** (`{m['flavor']}`) | `{m['upstream_repo']}` (`{m['upstream_branch']}`) | "
-                f"`{m['resolution_mode']}` | [{m['ci_run_id']}]({m['ci_run_url']}) | "
-                f"`{m['kernel_commit'][:12]}` | {apk_str} | {sz_str} | {sha_str} |"
-            )
-        with open(args.step_summary, "a", encoding="utf-8") as sf:
-            sf.write("\n".join(lines) + "\n")
-
+    write_outputs(args, resolved)
     print("\n=== ALL 6/6 ROOT VARIANTS ARTIFACT-GATED RESOLVED ===", flush=True)
 
 
