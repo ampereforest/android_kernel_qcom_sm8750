@@ -1,0 +1,59 @@
+name: ABI types with and without PAGE_OWNER
+on:
+  push:
+    branches: ['diag/abi-types']
+permissions:
+  contents: read
+jobs:
+  types:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 1
+      - run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq bc bison build-essential flex libelf-dev libssl-dev python3 rsync
+      - id: cache-clang
+        uses: actions/cache/restore@v4
+        with:
+          path: ${{ runner.temp }}/clang
+          key: aosp-clang-v1-clang-r614150
+      - run: |
+          D="$RUNNER_TEMP/clang"
+          if [ ! -x "$D/bin/clang" ]; then
+            mkdir -p "$D"
+            curl -fL --retry 8 --retry-delay 10 --retry-all-errors "https://android.googlesource.com/platform/prebuilts/clang/host/linux-x86/+archive/refs/heads/main-kernel/clang-r614150.tar.gz" | tar -xz -C "$D"
+          fi
+          echo "$D/bin" >> "$GITHUB_PATH"
+      - name: Types
+        run: |
+          rm -rf drivers/kernelsu
+          mkdir -p out
+          one() {
+            local O=out_$1 M
+            M=(O=$O ARCH=arm64 LLVM=1 LLVM_IAS=1 CROSS_COMPILE=aarch64-linux-gnu- LOCALVERSION=)
+            mkdir -p $O
+            make "${M[@]}" gki_defconfig
+            KCONFIG_CONFIG=$O/.config scripts/kconfig/merge_config.sh -m -O $O $O/.config arch/arm64/configs/tarostream_dada_6.12.fragment
+            scripts/config --file $O/.config -d KSU -d KSU_SUSFS -d NOMOUNT -$2 PAGE_OWNER
+            make "${M[@]}" olddefconfig
+            for f in kernel/module/version kernel/sched/core net/core/skbuff; do
+              make -j2 "${M[@]}" $f.symtypes $f.i
+              cp $O/$f.symtypes out/$(basename $f)_$1.symtypes
+              grep -v '^#' $O/$f.i | grep -v '^$' > out/$(basename $f)_$1.i
+            done
+            cp $O/.config out/config_$1
+          }
+          one on e > on.log 2>&1 & A=$!
+          one off d > off.log 2>&1 & B=$!
+          wait $A || { tail -40 on.log; exit 1; }
+          wait $B || { tail -40 off.log; exit 1; }
+          diff out/config_on out/config_off || true
+          for f in version core skbuff; do echo "=== $f"; diff out/${f}_on.symtypes out/${f}_off.symtypes | cut -c1-1500 | head -40; diff out/${f}_on.i out/${f}_off.i | head -60; done
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: abi-types
+          path: out
