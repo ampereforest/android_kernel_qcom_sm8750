@@ -1,4 +1,5 @@
 name: Build tarostream 6.12.x (6.12.121) (Xiaomi 15 dada / ColorOS 17 v9.0)
+run-name: "tarostream 6.12.121 (${{ github.ref_name }})"
 
 on:
   push:
@@ -31,6 +32,7 @@ on:
 
 permissions:
   contents: read
+  actions: read
 
 concurrency:
   group: tarostream-612-${{ github.ref }}
@@ -67,11 +69,23 @@ jobs:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           set -euo pipefail
-          python3 .github/scripts/resolve_root_ci.py \
-            --download-dir "${GITHUB_WORKSPACE}/managers" \
-            --out-json "${GITHUB_WORKSPACE}/managers/root_lock.json" \
-            --github-output "${GITHUB_OUTPUT}" \
-            --step-summary "${GITHUB_STEP_SUMMARY}"
+          resolve() {
+            "$@" python3 .github/scripts/resolve_root_ci.py \
+              --download-dir "${GITHUB_WORKSPACE}/managers" \
+              --out-json "${GITHUB_WORKSPACE}/managers/root_lock.json" \
+              --github-output "${GITHUB_OUTPUT}" \
+              --step-summary "${GITHUB_STEP_SUMMARY}" "${EXTRA[@]}"
+          }
+          EXTRA=()
+          # nightly.link can be down for hours: after 5 minutes reuse the managers of the last good run.
+          if ! resolve timeout 300; then
+            echo "::warning::Live resolution failed, using the managers and root commits of the last successful run"
+            LAST=$(gh run list -R "${GITHUB_REPOSITORY}" -w build-tarostream-6.12.yml -s success -L 1 --json databaseId --jq '.[0].databaseId')
+            rm -rf "${GITHUB_WORKSPACE}/managers"
+            gh run download "${LAST}" -R "${GITHUB_REPOSITORY}" -n managers -D "${GITHUB_WORKSPACE}/managers"
+            EXTRA=(--from-lock "${GITHUB_WORKSPACE}/managers")
+            resolve env
+          fi
           ls -lh "${GITHUB_WORKSPACE}/managers/"
           cat "${GITHUB_WORKSPACE}/managers/SHA256SUMS.txt"
 
@@ -161,6 +175,7 @@ jobs:
           BAKASU_DIR="${GITHUB_WORKSPACE}/BakaSU"
           rm -rf "$BAKASU_DIR" drivers/kernelsu
           git clone --single-branch -b "$BAKASU_BRANCH" "$BAKASU_REPO" "$BAKASU_DIR"
+          git -C "$BAKASU_DIR" fetch -q origin "$BAKASU_REF"   # Also finds a commit that a force-push took off the branch.
           git -C "$BAKASU_DIR" checkout -q "$BAKASU_REF"
           KSU_COMMIT="$(git -C "$BAKASU_DIR" rev-parse HEAD)"
           KSU_COUNT="$(git -C "$BAKASU_DIR" rev-list --count HEAD)"
@@ -947,6 +962,7 @@ jobs:
           ROOT_DIR="${GITHUB_WORKSPACE}/${ROOT_DIR_NAME}"
           rm -rf "$ROOT_DIR" drivers/kernelsu
           git clone --single-branch -b "$ROOT_BRANCH" "$ROOT_REPO" "$ROOT_DIR"
+          git -C "$ROOT_DIR" fetch -q origin "$ROOT_COMMIT_PIN"   # Also finds a commit that a force-push took off the branch.
           git -C "$ROOT_DIR" checkout -q "$ROOT_COMMIT_PIN"
           KSU_COMMIT="$(git -C "$ROOT_DIR" rev-parse HEAD)"
           KSU_COUNT="$(git -C "$ROOT_DIR" rev-list --count HEAD)"

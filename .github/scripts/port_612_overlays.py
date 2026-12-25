@@ -2414,6 +2414,127 @@ def patch_sm8750_soc_stability(dodge_qcom: Path, dodge_mods: Path):
     )
 
 
+def patch_kgsl_idle_pool_trim(dodge_mods: Path):
+    """Hand KGSL's cached pages back to the system once the GPU has been in SLUMBER for a while.
+
+    The pools have no upper limit on SM8750 and the shrinker never goes below 'mempool-reserved'
+    (100 MiB), so an idle or screen-off phone keeps 100-290 MiB that nobody uses. One deferrable work
+    item is armed by the SLUMBER transition and cancelled by the ACTIVE transition: no polling, and
+    no work at all while the GPU is rendering. Pools fill again from freed buffers.
+    """
+    gfx = dodge_mods / "qcom/opensource/graphics-kernel"
+
+    def edit(name, *pairs):
+        src = gfx / name
+        text = src.read_text()
+        for old, new in pairs:
+            if text.count(old) != 1:
+                raise RuntimeError(f"KGSL idle trim source drift in {src}: {old!r}")
+            text = text.replace(old, new, 1)
+        src.write_text(text)
+
+    edit(
+        "kgsl_pool.h",
+        (
+            "static inline void kgsl_exit_page_pools(void) { }\n",
+            "static inline void kgsl_exit_page_pools(void) { }\n"
+            "static inline void kgsl_pool_gpu_idle(bool idle) { }\n",
+        ),
+        (
+            "void kgsl_exit_page_pools(void);\n",
+            "void kgsl_exit_page_pools(void);\n\n"
+            "/**\n"
+            " * kgsl_pool_gpu_idle - Tell the pools that the GPU entered or left SLUMBER\n"
+            " * @idle: True on SLUMBER, false when the GPU becomes active\n"
+            " */\n"
+            "void kgsl_pool_gpu_idle(bool idle);\n",
+        ),
+    )
+    edit(
+        "kgsl_pool.c",
+        ("#include <linux/mempool.h>\n", "#include <linux/mempool.h>\n#include <linux/moduleparam.h>\n"),
+        ("#include <linux/version.h>\n", "#include <linux/version.h>\n#include <linux/workqueue.h>\n"),
+        (
+            "/* Functions for the shrinker */\n",
+            "/* Idle trim: how long the GPU must stay in SLUMBER first, 0 turns the trim off */\n"
+            "static unsigned int pool_idle_trim_ms = 10000;\n"
+            "module_param(pool_idle_trim_ms, uint, 0644);\n"
+            "MODULE_PARM_DESC(pool_idle_trim_ms, \"GPU SLUMBER time in ms before cached pages are released (0 = never)\");\n"
+            "\n"
+            "/* Share of the reserved pages that stays cached, so that the next frames find pages at once */\n"
+            "static unsigned int pool_idle_keep_pct = 50;\n"
+            "module_param(pool_idle_keep_pct, uint, 0644);\n"
+            "MODULE_PARM_DESC(pool_idle_keep_pct, \"Percentage of the reserved pages kept by the idle trim\");\n"
+            "\n"
+            "static unsigned long pool_idle_trimmed_pages;\n"
+            "module_param(pool_idle_trimmed_pages, ulong, 0444);\n"
+            "MODULE_PARM_DESC(pool_idle_trimmed_pages, \"Pages released by the idle trim since boot\");\n"
+            "\n"
+            "static bool kgsl_gpu_idle;\n"
+            "\n"
+            "static void kgsl_pool_idle_trim(struct work_struct *work)\n"
+            "{\n"
+            "\tunsigned int pct = min(READ_ONCE(pool_idle_keep_pct), 100U);\n"
+            "\tint i;\n"
+            "\n"
+            "\tfor (i = kgsl_num_pools - 1; i >= 0; i--) {\n"
+            "\t\tstruct kgsl_page_pool *pool = &kgsl_pools[i];\n"
+            "\t\tunsigned int keep = pool->reserved_pages * pct / 100;\n"
+            "\n"
+            "\t\t/* The GPU woke up: leave the rest of the pages for it */\n"
+            "\t\twhile (READ_ONCE(kgsl_gpu_idle) &&\n"
+            "\t\t\t\tREAD_ONCE(pool->page_count) > keep) {\n"
+            "\t\t\tstruct page *page = _kgsl_pool_get_page(pool);\n"
+            "\n"
+            "\t\t\tif (!page)\n"
+            "\t\t\t\tbreak;\n"
+            "\t\t\t__free_pages(page, pool->pool_order);\n"
+            "\t\t\ttrace_kgsl_pool_free_page(pool->pool_order);\n"
+            "\t\t\tpool_idle_trimmed_pages += 1UL << pool->pool_order;\n"
+            "\t\t\tcond_resched();\n"
+            "\t\t}\n"
+            "\t}\n"
+            "}\n"
+            "\n"
+            "/* Deferrable: never wakes a sleeping CPU just to release pages */\n"
+            "static DECLARE_DEFERRABLE_WORK(kgsl_pool_idle_work, kgsl_pool_idle_trim);\n"
+            "\n"
+            "void kgsl_pool_gpu_idle(bool idle)\n"
+            "{\n"
+            "\tunsigned int delay = READ_ONCE(pool_idle_trim_ms);\n"
+            "\n"
+            "\tWRITE_ONCE(kgsl_gpu_idle, idle);\n"
+            "\tif (idle && delay && kgsl_num_pools)\n"
+            "\t\tmod_delayed_work(system_unbound_wq, &kgsl_pool_idle_work,\n"
+            "\t\t\t\tmsecs_to_jiffies(delay));\n"
+            "\telse\n"
+            "\t\tcancel_delayed_work(&kgsl_pool_idle_work);\n"
+            "}\n"
+            "\n"
+            "/* Functions for the shrinker */\n",
+        ),
+        (
+            "\t/* Release all pages in pools, if any.*/\n",
+            "\tWRITE_ONCE(kgsl_gpu_idle, false);\n"
+            "\tcancel_delayed_work_sync(&kgsl_pool_idle_work);\n\n"
+            "\t/* Release all pages in pools, if any.*/\n",
+        ),
+    )
+    edit(
+        "kgsl_pwrctrl.c",
+        ('#include "kgsl_device.h"\n', '#include "kgsl_device.h"\n#include "kgsl_pool.h"\n'),
+        (
+            "\tdevice->state = state;\n\tdevice->requested_state = KGSL_STATE_NONE;\n",
+            "\tdevice->state = state;\n\tdevice->requested_state = KGSL_STATE_NONE;\n\n"
+            "\tif (state == KGSL_STATE_SLUMBER || state == KGSL_STATE_SUSPEND)\n"
+            "\t\tkgsl_pool_gpu_idle(true);\n"
+            "\telse if (state == KGSL_STATE_ACTIVE)\n"
+            "\t\tkgsl_pool_gpu_idle(false);\n",
+        ),
+    )
+    print("[overlay] KGSL page pools release cached pages after 10 s of GPU SLUMBER")
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--dada-drivers", type=Path, required=True)
@@ -2446,6 +2567,7 @@ def main():
     patch_camera_icp_recovery(args.xiaomi_mods)
     patch_eva_debugfs_names(args.dodge_mods)
     patch_eva_rcu_fget(args.dodge_mods)
+    patch_kgsl_idle_pool_trim(args.dodge_mods)
     overlay_dada_dts(args.xiaomi_dts, args.dodge_dts)
 
 
