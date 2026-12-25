@@ -174,6 +174,7 @@ jobs:
           BAKASU_DIR="${GITHUB_WORKSPACE}/BakaSU"
           rm -rf "$BAKASU_DIR" drivers/kernelsu
           git clone --single-branch -b "$BAKASU_BRANCH" "$BAKASU_REPO" "$BAKASU_DIR"
+          git -C "$BAKASU_DIR" fetch -q origin "$BAKASU_REF"   # Also finds a commit that a force-push took off the branch.
           git -C "$BAKASU_DIR" checkout -q "$BAKASU_REF"
           KSU_COMMIT="$(git -C "$BAKASU_DIR" rev-parse HEAD)"
           KSU_COUNT="$(git -C "$BAKASU_DIR" rev-list --count HEAD)"
@@ -960,6 +961,7 @@ jobs:
           ROOT_DIR="${GITHUB_WORKSPACE}/${ROOT_DIR_NAME}"
           rm -rf "$ROOT_DIR" drivers/kernelsu
           git clone --single-branch -b "$ROOT_BRANCH" "$ROOT_REPO" "$ROOT_DIR"
+          git -C "$ROOT_DIR" fetch -q origin "$ROOT_COMMIT_PIN"   # Also finds a commit that a force-push took off the branch.
           git -C "$ROOT_DIR" checkout -q "$ROOT_COMMIT_PIN"
           KSU_COMMIT="$(git -C "$ROOT_DIR" rev-parse HEAD)"
           KSU_COUNT="$(git -C "$ROOT_DIR" rev-list --count HEAD)"
