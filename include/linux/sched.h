@@ -1039,10 +1039,12 @@ struct task_struct {
 	/* Stalled due to lack of memory */
 	unsigned			in_memstall:1;
 #endif
-#ifdef CONFIG_PAGE_OWNER
-	/* Used by page_owner=on to detect recursion in page tracking. */
+	/*
+	 * Used by page_owner=on to detect recursion in page tracking. Kept
+	 * without CONFIG_PAGE_OWNER too: the shipped vendor modules were built
+	 * with it, and it is part of the CRC of every symbol that takes a task.
+	 */
 	unsigned			in_page_owner:1;
-#endif
 #ifdef CONFIG_EVENTFD
 	/* Recursion prevention for eventfd_signal() */
 	unsigned			in_eventfd:1;

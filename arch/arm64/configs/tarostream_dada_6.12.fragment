@@ -133,5 +133,6 @@ CONFIG_KSU_SUSFS_OPEN_REDIRECT=y
 CONFIG_KSU_SUSFS_SUS_MAP=y
 CONFIG_NOMOUNT=y
 
-# Debug aid of the GKI defaults, only for diagnostic builds. PAGE_EXTENSION stays on (PAGE_PINNER), so the module ABI is the same.
+# Debug aid of the GKI defaults, only for diagnostic builds. The module ABI stays the same: PAGE_EXTENSION is on through
+# PAGE_PINNER, and task_struct keeps its in_page_owner bit (include/linux/sched.h).
 # CONFIG_PAGE_OWNER is not set
