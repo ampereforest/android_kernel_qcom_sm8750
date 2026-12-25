@@ -1039,12 +1039,10 @@ struct task_struct {
 	/* Stalled due to lack of memory */
 	unsigned			in_memstall:1;
 #endif
-	/*
-	 * Used by page_owner=on to detect recursion in page tracking. Kept
-	 * without CONFIG_PAGE_OWNER too: the shipped vendor modules were built
-	 * with it, and it is part of the CRC of every symbol that takes a task.
-	 */
+	/* For page_owner=on. Always here: it is part of the CRCs of the shipped modules, and so are the line
+	 * numbers of the ANDROID_KABI_USE below. Do not add or remove lines above them. */
 	unsigned			in_page_owner:1;
+
 #ifdef CONFIG_EVENTFD
 	/* Recursion prevention for eventfd_signal() */
 	unsigned			in_eventfd:1;
