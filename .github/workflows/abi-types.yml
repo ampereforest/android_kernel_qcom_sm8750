@@ -31,6 +31,7 @@ jobs:
         run: |
           rm -rf drivers/kernelsu
           mkdir -p out
+          cp include/linux/sched.h /tmp/new.h; curl -fsSL https://raw.githubusercontent.com/${{ github.repository }}/3b52900cd675d0d7fa5d799f0faf1951967c2124/include/linux/sched.h > /tmp/old.h
           one() {
             local O=out_$1 M
             M=(O=$O ARCH=arm64 LLVM=1 LLVM_IAS=1 CROSS_COMPILE=aarch64-linux-gnu- LOCALVERSION=)
@@ -46,12 +47,10 @@ jobs:
             done
             cp $O/.config out/config_$1
           }
-          one on e > on.log 2>&1 & A=$!
-          one off d > off.log 2>&1 & B=$!
-          wait $A || { tail -40 on.log; exit 1; }
-          wait $B || { tail -40 off.log; exit 1; }
+          cp /tmp/old.h include/linux/sched.h; one on e > on.log 2>&1 || { tail -40 on.log; exit 1; }
+          cp /tmp/new.h include/linux/sched.h; one off d > off.log 2>&1 || { tail -40 off.log; exit 1; }
           diff out/config_on out/config_off || true
-          for f in version core skbuff; do echo "=== $f"; diff out/${f}_on.symtypes out/${f}_off.symtypes | cut -c1-1500 | head -40; diff out/${f}_on.i out/${f}_off.i | head -60; done
+          for f in version core skbuff; do echo "=== $f"; diff out/${f}_on.symtypes out/${f}_off.symtypes | cut -c1-1500 | head -40; diff out/${f}_on.i out/${f}_off.i | head -60; cmp out/${f}_on.symtypes out/${f}_off.symtypes; done
       - uses: actions/upload-artifact@v4
         if: always()
         with:
