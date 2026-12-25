@@ -1179,6 +1179,17 @@ jobs:
                           pass
               return d
 
+          def versions(data: bytes) -> bytes:
+              """Section __versions. The runner's x86 objcopy cannot read arm64 modules."""
+              table = struct.unpack_from("<Q", data, 40)[0]
+              size, count, names = struct.unpack_from("<HHH", data, 58)
+              rows = [struct.unpack_from("<IIQQQQ", data, table + i * size) for i in range(count)]
+              for row in rows:
+                  start = rows[names][4] + row[0]
+                  if data[start:start + 11] == b"__versions\0":
+                      return data[row[4]:row[4] + row[5]]
+              return b""
+
           img_b = (bakasu_dir / "boot/Image-bakasu").read_bytes()
           assert b"6.12.121-android16-4k-tarostream" in img_b, "Image-bakasu missing UTS_RELEASE"
           sv_b = load_symvers(bakasu_dir / "boot/gki.Module.symvers")
@@ -1190,12 +1201,9 @@ jobs:
               if not d.exists():
                   continue
               for ko in sorted(d.rglob("*.ko")):
-                  tmp = Path("/tmp/parity_ver.bin")
-                  tmp.unlink(missing_ok=True)
-                  res = subprocess.run(["objcopy", "--dump-section", f"__versions={tmp}", str(ko)], capture_output=True)
-                  if res.returncode != 0 or not tmp.exists():
+                  raw = versions(ko.read_bytes())
+                  if not raw:
                       continue
-                  raw = tmp.read_bytes()
                   syms = []
                   for off in range(0, len(raw) - 63, 64):
                       crc = struct.unpack_from("<Q", raw, off)[0] & 0xFFFFFFFF
@@ -1203,6 +1211,10 @@ jobs:
                       if sym and sym in sv_b:
                           syms.append((sym, crc))
                   ko_syms.append((ko.name, syms))
+
+          assert len(ko_syms) >= 500 and sum(len(syms) for _, syms in ko_syms) >= 20000, f"only {len(ko_syms)} modules with {sum(len(syms) for _, syms in ko_syms)} symbols checked"
+          for config in dl.glob("*/boot/gki.config"):
+              assert "\nCONFIG_PAGE_OWNER=y" not in config.read_text(), f"{config}: page_owner is for diagnostic builds only"
 
           summary = {"bakasu_bytes": len(img_b), "checked_ko_count": len(ko_syms), "variants": {}}
           all_ok = True
