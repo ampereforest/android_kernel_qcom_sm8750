@@ -1,5 +1,5 @@
-name: Build tarostream 6.12.x (6.12.121) (Xiaomi 15 dada / ColorOS 17 v9.0)
-run-name: "tarostream 6.12.121 (${{ github.ref_name }})"
+name: Build tarostream 6.12.x (6.12.123) (Xiaomi 15 dada / ColorOS 17 v9.0)
+run-name: "tarostream 6.12.123 (${{ github.ref_name }})"
 
 on:
   push:
@@ -97,7 +97,7 @@ jobs:
           retention-days: 14
 
   build-612-bakasu:
-    name: Build 6.12.121 Full + SM8750 + OOT + Oplus Bridges (BakaSU)
+    name: Build 6.12.123 Full + SM8750 + OOT + Oplus Bridges (BakaSU)
     needs: [resolve-root-sources]
     runs-on: ubuntu-24.04
     timeout-minutes: 240
@@ -207,9 +207,9 @@ jobs:
             out_gki_cache
             dist/boot
             dist/system_dlkm
-          key: gki-6.12.121-v4-bakasu-${{ inputs.bakasu_ref || needs.resolve-root-sources.outputs.bakasu_sha }}-${{ inputs.lto_mode || 'thin' }}-${{ hashFiles('Makefile', 'arch/arm64/Makefile', 'arch/arm64/configs/tarostream_dada_6.12.fragment', 'block/adios.c', 'drivers/firmware/cirrus/Kconfig', 'drivers/firmware/cirrus/cs_dsp.c', 'drivers/gpu/drm/drm_atomic_helper.c', 'drivers/misc/Kconfig', 'drivers/misc/ntsync.c', 'drivers/nvmem/core.c', 'drivers/staging/android/ashmem_c.c', 'fs/erofs/decompressor.c', 'fs/f2fs/vip.c', 'fs/f2fs/hybrid.c', 'fs/f2fs/sysfs.c', 'fs/nomount/nomount.c', 'fs/smb/client/cifsfs.c', 'fs/susfs.c', 'include/linux/compiler_types.h', 'include/linux/sched.h', 'drivers/cpuidle/cpuidle-psci-domain.c', 'security/selinux/ss/policydb.c') }}
+          key: gki-6.12.123-v4-bakasu-${{ inputs.bakasu_ref || needs.resolve-root-sources.outputs.bakasu_sha }}-${{ inputs.lto_mode || 'thin' }}-${{ hashFiles('Makefile', 'arch/arm64/Makefile', 'arch/arm64/configs/tarostream_dada_6.12.fragment', 'block/adios.c', 'drivers/firmware/cirrus/Kconfig', 'drivers/firmware/cirrus/cs_dsp.c', 'drivers/gpu/drm/drm_atomic_helper.c', 'drivers/misc/Kconfig', 'drivers/misc/ntsync.c', 'drivers/nvmem/core.c', 'drivers/staging/android/ashmem_c.c', 'fs/erofs/decompressor.c', 'fs/f2fs/vip.c', 'fs/f2fs/hybrid.c', 'fs/f2fs/sysfs.c', 'fs/nomount/nomount.c', 'fs/smb/client/cifsfs.c', 'fs/susfs.c', 'include/linux/compiler_types.h', 'include/linux/sched.h', 'drivers/cpuidle/cpuidle-psci-domain.c', 'security/selinux/ss/policydb.c') }}
 
-      - name: Stage 1 — Compile GKI 6.12.121-android16-4k-tarostream Image-bakasu & system_dlkm
+      - name: Stage 1 — Compile GKI 6.12.123-android16-4k-tarostream Image-bakasu & system_dlkm
         env:
           LTO_MODE: ${{ inputs.lto_mode || 'thin' }}
           GKI_CACHE_HIT: ${{ steps.cache-gki.outputs.cache-hit }}
@@ -291,7 +291,7 @@ jobs:
             out_gki_cache
             dist/boot
             dist/system_dlkm
-          key: gki-6.12.121-v4-bakasu-${{ inputs.bakasu_ref || needs.resolve-root-sources.outputs.bakasu_sha }}-${{ inputs.lto_mode || 'thin' }}-${{ hashFiles('Makefile', 'arch/arm64/Makefile', 'arch/arm64/configs/tarostream_dada_6.12.fragment', 'block/adios.c', 'drivers/firmware/cirrus/Kconfig', 'drivers/firmware/cirrus/cs_dsp.c', 'drivers/gpu/drm/drm_atomic_helper.c', 'drivers/misc/Kconfig', 'drivers/misc/ntsync.c', 'drivers/nvmem/core.c', 'drivers/staging/android/ashmem_c.c', 'fs/erofs/decompressor.c', 'fs/f2fs/vip.c', 'fs/f2fs/hybrid.c', 'fs/f2fs/sysfs.c', 'fs/nomount/nomount.c', 'fs/smb/client/cifsfs.c', 'fs/susfs.c', 'include/linux/compiler_types.h', 'include/linux/sched.h', 'drivers/cpuidle/cpuidle-psci-domain.c', 'security/selinux/ss/policydb.c') }}
+          key: gki-6.12.123-v4-bakasu-${{ inputs.bakasu_ref || needs.resolve-root-sources.outputs.bakasu_sha }}-${{ inputs.lto_mode || 'thin' }}-${{ hashFiles('Makefile', 'arch/arm64/Makefile', 'arch/arm64/configs/tarostream_dada_6.12.fragment', 'block/adios.c', 'drivers/firmware/cirrus/Kconfig', 'drivers/firmware/cirrus/cs_dsp.c', 'drivers/gpu/drm/drm_atomic_helper.c', 'drivers/misc/Kconfig', 'drivers/misc/ntsync.c', 'drivers/nvmem/core.c', 'drivers/staging/android/ashmem_c.c', 'fs/erofs/decompressor.c', 'fs/f2fs/vip.c', 'fs/f2fs/hybrid.c', 'fs/f2fs/sysfs.c', 'fs/nomount/nomount.c', 'fs/smb/client/cifsfs.c', 'fs/susfs.c', 'include/linux/compiler_types.h', 'include/linux/sched.h', 'drivers/cpuidle/cpuidle-psci-domain.c', 'security/selinux/ss/policydb.c') }}
 
       - name: Stage 2 — Build 0-NEON ColorOS 17 Oplus Bridges (oplus_hans & oplus_network_vnet)
         run: |
@@ -690,18 +690,18 @@ jobs:
           cp .github/anykernel/anykernel.sh "$AK_DIR/anykernel.sh"
           sed -i "s/__ROOT_NAME__/BakaSU/g" "$AK_DIR/anykernel.sh"
           cp dist/boot/Image-bakasu "$AK_DIR/Image"
-          (cd "$AK_DIR" && zip -r9 "$GITHUB_WORKSPACE/dist/tarostream-6.12.121-BakaSU-AnyKernel3.zip" .)
+          (cd "$AK_DIR" && zip -r9 "$GITHUB_WORKSPACE/dist/tarostream-6.12.123-BakaSU-AnyKernel3.zip" .)
 
-      - name: Upload BakaSU Full 6.12.121 Artifacts
+      - name: Upload BakaSU Full 6.12.123 Artifacts
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: tarostream-6.12.121-bakasu-${{ github.run_number }}
+          name: tarostream-6.12.123-bakasu-${{ github.run_number }}
           path: dist/
           retention-days: 14
 
   build-612-clean-droidspaces:
-    name: Build 6.12.121 GKI Image-clean-droidspaces + AnyKernel3 (Clean DroidSpaces-Only)
+    name: Build 6.12.123 GKI Image-clean-droidspaces + AnyKernel3 (Clean DroidSpaces-Only)
     runs-on: ubuntu-24.04
     timeout-minutes: 120
 
@@ -771,9 +771,9 @@ jobs:
           path: |
             dist/boot
             dist/system_dlkm
-          key: gki-6.12.121-v1-clean-droidspaces-${{ inputs.lto_mode || 'thin' }}-${{ hashFiles('Makefile', 'arch/arm64/Makefile', 'arch/arm64/configs/tarostream_dada_6.12.fragment', 'block/adios.c', 'drivers/firmware/cirrus/Kconfig', 'drivers/firmware/cirrus/cs_dsp.c', 'drivers/gpu/drm/drm_atomic_helper.c', 'drivers/misc/Kconfig', 'drivers/misc/ntsync.c', 'drivers/nvmem/core.c', 'drivers/staging/android/ashmem_c.c', 'fs/erofs/decompressor.c', 'fs/f2fs/vip.c', 'fs/f2fs/hybrid.c', 'fs/f2fs/sysfs.c', 'fs/smb/client/cifsfs.c', 'include/linux/compiler_types.h', 'include/linux/sched.h', 'drivers/cpuidle/cpuidle-psci-domain.c', 'security/selinux/ss/policydb.c') }}
+          key: gki-6.12.123-v1-clean-droidspaces-${{ inputs.lto_mode || 'thin' }}-${{ hashFiles('Makefile', 'arch/arm64/Makefile', 'arch/arm64/configs/tarostream_dada_6.12.fragment', 'block/adios.c', 'drivers/firmware/cirrus/Kconfig', 'drivers/firmware/cirrus/cs_dsp.c', 'drivers/gpu/drm/drm_atomic_helper.c', 'drivers/misc/Kconfig', 'drivers/misc/ntsync.c', 'drivers/nvmem/core.c', 'drivers/staging/android/ashmem_c.c', 'fs/erofs/decompressor.c', 'fs/f2fs/vip.c', 'fs/f2fs/hybrid.c', 'fs/f2fs/sysfs.c', 'fs/smb/client/cifsfs.c', 'include/linux/compiler_types.h', 'include/linux/sched.h', 'drivers/cpuidle/cpuidle-psci-domain.c', 'security/selinux/ss/policydb.c') }}
 
-      - name: Compile GKI 6.12.121-android16-4k-tarostream Image-clean-droidspaces (NO KSU/SUSFS/NoMount)
+      - name: Compile GKI 6.12.123-android16-4k-tarostream Image-clean-droidspaces (NO KSU/SUSFS/NoMount)
         env:
           LTO_MODE: ${{ inputs.lto_mode || 'thin' }}
           GKI_CACHE_HIT: ${{ steps.cache-gki-clean.outputs.cache-hit }}
@@ -803,7 +803,7 @@ jobs:
           KCONFIG_CONFIG=out_gki/.config scripts/kconfig/merge_config.sh -m -O out_gki \
             out_gki/.config arch/arm64/configs/tarostream_dada_6.12.fragment
 
-          # Explicitly disable BakaSU / KernelSU / SUSFS / NoMount while preserving DroidSpaces & all 6.12.121 fixes
+          # Explicitly disable BakaSU / KernelSU / SUSFS / NoMount while preserving DroidSpaces & all 6.12.123 fixes
           scripts/config --file out_gki/.config \
             -d KSU \
             -d KSU_DEBUG \
@@ -850,7 +850,7 @@ jobs:
           path: |
             dist/boot
             dist/system_dlkm
-          key: gki-6.12.121-v1-clean-droidspaces-${{ inputs.lto_mode || 'thin' }}-${{ hashFiles('Makefile', 'arch/arm64/Makefile', 'arch/arm64/configs/tarostream_dada_6.12.fragment', 'block/adios.c', 'drivers/firmware/cirrus/Kconfig', 'drivers/firmware/cirrus/cs_dsp.c', 'drivers/gpu/drm/drm_atomic_helper.c', 'drivers/misc/Kconfig', 'drivers/misc/ntsync.c', 'drivers/nvmem/core.c', 'drivers/staging/android/ashmem_c.c', 'fs/erofs/decompressor.c', 'fs/f2fs/vip.c', 'fs/f2fs/hybrid.c', 'fs/f2fs/sysfs.c', 'fs/smb/client/cifsfs.c', 'include/linux/compiler_types.h', 'include/linux/sched.h', 'drivers/cpuidle/cpuidle-psci-domain.c', 'security/selinux/ss/policydb.c') }}
+          key: gki-6.12.123-v1-clean-droidspaces-${{ inputs.lto_mode || 'thin' }}-${{ hashFiles('Makefile', 'arch/arm64/Makefile', 'arch/arm64/configs/tarostream_dada_6.12.fragment', 'block/adios.c', 'drivers/firmware/cirrus/Kconfig', 'drivers/firmware/cirrus/cs_dsp.c', 'drivers/gpu/drm/drm_atomic_helper.c', 'drivers/misc/Kconfig', 'drivers/misc/ntsync.c', 'drivers/nvmem/core.c', 'drivers/staging/android/ashmem_c.c', 'fs/erofs/decompressor.c', 'fs/f2fs/vip.c', 'fs/f2fs/hybrid.c', 'fs/f2fs/sysfs.c', 'fs/smb/client/cifsfs.c', 'include/linux/compiler_types.h', 'include/linux/sched.h', 'drivers/cpuidle/cpuidle-psci-domain.c', 'security/selinux/ss/policydb.c') }}
 
       - name: Verify Clean-DroidSpaces Image & Kconfigs Gate
         run: |
@@ -878,18 +878,18 @@ jobs:
           cp .github/anykernel/anykernel.sh "$AK_DIR/anykernel.sh"
           sed -i "s/__ROOT_NAME__/Clean-DroidSpaces/g" "$AK_DIR/anykernel.sh"
           cp dist/boot/Image-clean-droidspaces "$AK_DIR/Image"
-          (cd "$AK_DIR" && zip -r9 "$GITHUB_WORKSPACE/dist/tarostream-6.12.121-Clean-DroidSpaces-AnyKernel3.zip" .)
+          (cd "$AK_DIR" && zip -r9 "$GITHUB_WORKSPACE/dist/tarostream-6.12.123-Clean-DroidSpaces-AnyKernel3.zip" .)
 
-      - name: Upload Clean-DroidSpaces 6.12.121 Artifacts
+      - name: Upload Clean-DroidSpaces 6.12.123 Artifacts
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: tarostream-6.12.121-clean-droidspaces-${{ github.run_number }}
+          name: tarostream-6.12.123-clean-droidspaces-${{ github.run_number }}
           path: dist/
           retention-days: 14
 
   build-612-root-variants:
-    name: Build 6.12.121 GKI (${{ matrix.display_name }})
+    name: Build 6.12.123 GKI (${{ matrix.display_name }})
     needs: [resolve-root-sources]
     runs-on: ubuntu-24.04
     timeout-minutes: 120
@@ -1023,7 +1023,7 @@ jobs:
           echo "KSU_COUNT=${KSU_COUNT}" >> "$GITHUB_ENV"
           echo "Integrated ${FLAVOR} @ ${KSU_COMMIT:0:12} (susfs=${USE_SUSFS})"
 
-      - name: Stage 1 — Compile GKI 6.12.121-android16-4k-tarostream Image-${{ matrix.flavor }}
+      - name: Stage 1 — Compile GKI 6.12.123-android16-4k-tarostream Image-${{ matrix.flavor }}
         env:
           FLAVOR: ${{ matrix.flavor }}
           USE_SUSFS: ${{ matrix.use_susfs }}
@@ -1123,13 +1123,13 @@ jobs:
           cp .github/anykernel/anykernel.sh "$AK_DIR/anykernel.sh"
           sed -i "s/__ROOT_NAME__/${{ matrix.display_name }}/g" "$AK_DIR/anykernel.sh"
           cp "dist/boot/Image-${{ matrix.flavor }}" "$AK_DIR/Image"
-          (cd "$AK_DIR" && zip -r9 "$GITHUB_WORKSPACE/dist/tarostream-6.12.121-${{ matrix.display_name }}-AnyKernel3.zip" .)
+          (cd "$AK_DIR" && zip -r9 "$GITHUB_WORKSPACE/dist/tarostream-6.12.123-${{ matrix.display_name }}-AnyKernel3.zip" .)
 
-      - name: Upload ${{ matrix.display_name }} 6.12.121 Artifacts
+      - name: Upload ${{ matrix.display_name }} 6.12.123 Artifacts
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: tarostream-6.12.121-${{ matrix.flavor }}-${{ github.run_number }}
+          name: tarostream-6.12.123-${{ matrix.flavor }}-${{ github.run_number }}
           path: dist/
           retention-days: 14
 
@@ -1158,7 +1158,7 @@ jobs:
           from pathlib import Path
 
           dl = Path("parity_dl")
-          bakasu_dir = next(dl.glob("tarostream-6.12.121-bakasu-*"))
+          bakasu_dir = next(dl.glob("tarostream-6.12.123-bakasu-*"))
           flavors = [
               ("clean-droidspaces", "Image-clean-droidspaces"),
               ("kernelsu", "Image-kernelsu"),
@@ -1191,7 +1191,7 @@ jobs:
               return b""
 
           img_b = (bakasu_dir / "boot/Image-bakasu").read_bytes()
-          assert b"6.12.121-android16-4k-tarostream" in img_b, "Image-bakasu missing UTS_RELEASE"
+          assert b"6.12.123-android16-4k-tarostream" in img_b, "Image-bakasu missing UTS_RELEASE"
           sv_b = load_symvers(bakasu_dir / "boot/gki.Module.symvers")
 
           # The ROM's vendor modules are not rebuilt with the kernel: these CRCs must never change.
@@ -1229,9 +1229,9 @@ jobs:
           summary = {"bakasu_bytes": len(img_b), "checked_ko_count": len(ko_syms), "variants": {}}
           all_ok = True
           for flv, img_name in flavors:
-              fdir = next(dl.glob(f"tarostream-6.12.121-{flv}-*"))
+              fdir = next(dl.glob(f"tarostream-6.12.123-{flv}-*"))
               img = (fdir / "boot" / img_name).read_bytes()
-              uts_ok = b"6.12.121-android16-4k-tarostream" in img
+              uts_ok = b"6.12.123-android16-4k-tarostream" in img
               sv = load_symvers(fdir / "boot/gki.Module.symvers")
               miss = 0
               mism = []
@@ -1260,7 +1260,7 @@ jobs:
               exp = lock[flv]
               apk_path = mgr_dir / exp["manager_apk"]
               apk_ok = apk_path.is_file() and apk_path.stat().st_size == exp["manager_apk_bytes"]
-              fdir = bakasu_dir if flv == "bakasu" else next(dl.glob(f"tarostream-6.12.121-{flv}-*"))
+              fdir = bakasu_dir if flv == "bakasu" else next(dl.glob(f"tarostream-6.12.123-{flv}-*"))
               meta = json.loads((fdir / "boot/root_metadata.json").read_text())
               sha_ok = (meta.get("ksu_commit") == exp["kernel_commit"]) or (flv == "bakasu" and bool(meta.get("ksu_commit")))
               ok_m = apk_ok and sha_ok
@@ -1285,6 +1285,6 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: tarostream-6.12.121-kmi-parity-${{ github.run_number }}
+          name: tarostream-6.12.123-kmi-parity-${{ github.run_number }}
           path: kmi_parity_report.json
           retention-days: 14

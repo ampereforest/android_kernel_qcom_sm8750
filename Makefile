@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: GPL-2.0
 VERSION = 6
 PATCHLEVEL = 12
-SUBLEVEL = 121
+SUBLEVEL = 123
 EXTRAVERSION =
 NAME = Baby Opossum Posse
 
@@ -1398,6 +1398,7 @@ headerdep:
 
 ifdef CONFIG_HEADERS_INSTALL
 prepare: headers
+scripts: scripts_unifdef
 endif
 
 PHONY += scripts_unifdef

@@ -242,7 +242,7 @@ def main():
     ap.add_argument("--config", required=True, type=Path)
     ap.add_argument("--symvers", action="append", default=[])
     ap.add_argument("--ko-dir", action="append", default=[])
-    ap.add_argument("--expected-vermagic-prefix", default="6.12.121-android16-4k-tarostream")
+    ap.add_argument("--expected-vermagic-prefix", default="6.12.123-android16-4k-tarostream")
     ap.add_argument("--llvm-objdump", default="llvm-objdump")
     ap.add_argument("--llvm-nm", default="llvm-nm")
     ap.add_argument("--llvm-objcopy", default="llvm-objcopy")

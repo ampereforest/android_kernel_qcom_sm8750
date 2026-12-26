@@ -12,6 +12,7 @@
 struct mem_cgroup_reclaim_cookie;
 struct lruvec;
 struct scan_control;
+struct mem_cgroup;
 
 DECLARE_RESTRICTED_HOOK(android_rvh_set_balance_anon_file_reclaim,
 			TP_PROTO(bool *balance_anon_file_reclaim),
@@ -234,15 +235,6 @@ DECLARE_HOOK(android_vh_can_reclaim_anon_pages,
 	TP_PROTO(struct mem_cgroup *memcg, int nid, gfp_t gfp_mask, bool *skip),
 	TP_ARGS(memcg, nid, gfp_mask, skip));
 
-DECLARE_HOOK(android_vh_reclaim_target_lruvec_exit,
-	TP_PROTO(bool cgroup_reclaim, unsigned long sc_nr_reclaimed,
-		 unsigned long nr_reclaimed, unsigned long nr_to_reclaim,
-		 bool *exit),
-	TP_ARGS(cgroup_reclaim, sc_nr_reclaimed, nr_reclaimed, nr_to_reclaim, exit));
-DECLARE_HOOK(android_vh_scan_page_skip_current_prio,
-	TP_PROTO(bool cgroup_reclaim, int priority, struct lruvec *lruvec,
-		 int reclaim_idx, bool *skip),
-	TP_ARGS(cgroup_reclaim, priority, lruvec, reclaim_idx, skip));
 DECLARE_HOOK(android_vh_is_exec_file_folio,
 	TP_PROTO(struct folio *folio, vm_flags_t vm_flags, bool *is_exec),
 	TP_ARGS(folio, vm_flags, is_exec));
@@ -250,6 +242,9 @@ DECLARE_HOOK(android_vh_sort_folio_protect,
 	TP_PROTO(struct lruvec *lruvec, struct folio *folio, int tier_idx,
 		 bool *protect),
 	TP_ARGS(lruvec, folio, tier_idx, protect));
+DECLARE_HOOK(android_vh_tune_swappiness_memcg,
+	TP_PROTO(int *swappiness, struct mem_cgroup *memcg),
+	TP_ARGS(swappiness, memcg));
 
 #endif /* _TRACE_HOOK_VMSCAN_H */
 /* This part must be outside protection */
