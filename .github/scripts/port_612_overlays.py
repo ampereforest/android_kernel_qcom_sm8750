@@ -2414,6 +2414,124 @@ def patch_sm8750_soc_stability(dodge_qcom: Path, dodge_mods: Path):
     )
 
 
+HEAP_POOL_TRIM = r"""/* DMA heap pools: how much stays cached per large page size, 0 turns this part off.
+ * Above the heap's own low mark (40 MiB), so that its refill thread stays asleep.
+ */
+static unsigned int heap_idle_keep_mb = 64;
+module_param(heap_idle_keep_mb, uint, 0644);
+MODULE_PARM_DESC(heap_idle_keep_mb, "MiB kept per large page size in the system DMA heap by the idle trim (0 = no trim)");
+
+static unsigned long heap_idle_trimmed_pages;
+module_param(heap_idle_trimmed_pages, ulong, 0444);
+MODULE_PARM_DESC(heap_idle_trimmed_pages, "Pages released from the system DMA heap since boot");
+
+/* Same layout as struct dynamic_page_pool and struct qcom_system_heap in qcom_dma_heaps.ko */
+struct heap_page_pool {
+	int high_count;
+	int low_count;
+	atomic_t count;
+	struct list_head high_items;
+	struct list_head low_items;
+	ktime_t last_low_watermark_ktime;
+	struct task_struct *refill_worker;
+	spinlock_t lock;
+	gfp_t gfp_mask;
+	unsigned int order;
+	struct list_head list;
+	int vmid;
+	void *prerelease_callback;
+};
+
+struct heap_private {
+	int uncached;
+	struct heap_page_pool **pool_list;
+};
+
+static const unsigned int heap_pool_orders[] = { 9, 4, 0 };
+
+static bool heap_pool_known(struct heap_page_pool *pool, unsigned int order)
+{
+	unsigned long flags;
+	bool known;
+
+	BUILD_BUG_ON(sizeof(struct heap_page_pool) != 0x70);
+
+	spin_lock_irqsave(&pool->lock, flags);
+	known = pool->order == order && !pool->vmid && !pool->prerelease_callback &&
+		pool->high_count >= 0 && pool->low_count >= 0 &&
+		atomic_read(&pool->count) == pool->high_count + pool->low_count &&
+		list_empty(&pool->high_items) == !pool->high_count &&
+		list_empty(&pool->low_items) == !pool->low_count;
+	spin_unlock_irqrestore(&pool->lock, flags);
+	return known;
+}
+
+static struct page *heap_pool_take_page(struct heap_page_pool *pool, unsigned int keep)
+{
+	struct page *page = NULL;
+	unsigned long flags;
+
+	spin_lock_irqsave(&pool->lock, flags);
+	if (atomic_read(&pool->count) > keep) {
+		if (pool->high_count) {
+			page = list_first_entry(&pool->high_items, struct page, lru);
+			pool->high_count--;
+		} else {
+			page = list_first_entry(&pool->low_items, struct page, lru);
+			pool->low_count--;
+		}
+		atomic_dec(&pool->count);
+		list_del(&page->lru);
+		mod_node_page_state(page_pgdat(page), NR_KERNEL_MISC_RECLAIMABLE,
+				-(1 << pool->order));
+	}
+	spin_unlock_irqrestore(&pool->lock, flags);
+	return page;
+}
+
+static void heap_pools_idle_trim(void)
+{
+	unsigned int keep_mb = READ_ONCE(heap_idle_keep_mb);
+	struct heap_private *priv;
+	struct dma_heap *heap;
+	int i;
+
+	if (!keep_mb)
+		return;
+
+	heap = dma_heap_find("qcom,system");
+	if (!heap)
+		return;
+
+	priv = dma_heap_get_drvdata(heap);
+	for (i = 0; i < ARRAY_SIZE(heap_pool_orders); i++) {
+		if (!heap_pool_known(priv->pool_list[i], heap_pool_orders[i])) {
+			pr_warn_once("kgsl: unknown DMA heap pool layout, idle trim is off\n");
+			WRITE_ONCE(heap_idle_keep_mb, 0);
+			goto out;
+		}
+	}
+
+	for (i = 0; i < ARRAY_SIZE(heap_pool_orders); i++) {
+		unsigned int order = heap_pool_orders[i];
+		unsigned int keep = order ? keep_mb << (20 - PAGE_SHIFT - order) : 0;
+		struct page *page;
+
+		/* The GPU woke up: leave the rest of the pages for the next buffers */
+		while (READ_ONCE(kgsl_gpu_idle) &&
+				(page = heap_pool_take_page(priv->pool_list[i], keep))) {
+			__free_pages(page, order);
+			heap_idle_trimmed_pages += 1UL << order;
+			cond_resched();
+		}
+	}
+out:
+	dma_heap_put(heap);
+}
+
+"""
+
+
 def patch_kgsl_idle_pool_trim(dodge_mods: Path):
     """Hand KGSL's cached pages back to the system once the GPU has been in SLUMBER for a while.
 
@@ -2421,6 +2539,10 @@ def patch_kgsl_idle_pool_trim(dodge_mods: Path):
     (100 MiB), so an idle or screen-off phone keeps 100-290 MiB that nobody uses. One deferrable work
     item is armed by the SLUMBER transition and cancelled by the ACTIVE transition: no polling, and
     no work at all while the GPU is rendering. Pools fill again from freed buffers.
+
+    The same work item trims the page pools of the "qcom,system" DMA-BUF heap (about 400 MiB after the
+    camera or a video, no upper limit either). qcom_dma_heaps.ko is loaded from vendor_boot, so it is
+    reached through the DMA heap API; its pool layout is checked at run time before a page is touched.
     """
     gfx = dodge_mods / "qcom/opensource/graphics-kernel"
 
@@ -2452,7 +2574,7 @@ def patch_kgsl_idle_pool_trim(dodge_mods: Path):
     )
     edit(
         "kgsl_pool.c",
-        ("#include <linux/mempool.h>\n", "#include <linux/mempool.h>\n#include <linux/moduleparam.h>\n"),
+        ("#include <linux/mempool.h>\n", "#include <linux/dma-heap.h>\n#include <linux/mempool.h>\n#include <linux/moduleparam.h>\n"),
         ("#include <linux/version.h>\n", "#include <linux/version.h>\n#include <linux/workqueue.h>\n"),
         (
             "/* Functions for the shrinker */\n",
@@ -2472,6 +2594,7 @@ def patch_kgsl_idle_pool_trim(dodge_mods: Path):
             "\n"
             "static bool kgsl_gpu_idle;\n"
             "\n"
+            + HEAP_POOL_TRIM +
             "static void kgsl_pool_idle_trim(struct work_struct *work)\n"
             "{\n"
             "\tunsigned int pct = min(READ_ONCE(pool_idle_keep_pct), 100U);\n"
@@ -2494,6 +2617,8 @@ def patch_kgsl_idle_pool_trim(dodge_mods: Path):
             "\t\t\tcond_resched();\n"
             "\t\t}\n"
             "\t}\n"
+            "\n"
+            "\theap_pools_idle_trim();\n"
             "}\n"
             "\n"
             "/* Deferrable: never wakes a sleeping CPU just to release pages */\n"
@@ -2532,7 +2657,7 @@ def patch_kgsl_idle_pool_trim(dodge_mods: Path):
             "\t\tkgsl_pool_gpu_idle(false);\n",
         ),
     )
-    print("[overlay] KGSL page pools release cached pages after 10 s of GPU SLUMBER")
+    print("[overlay] KGSL and system DMA heap page pools release cached pages after 10 s of GPU SLUMBER")
 
 
 def main():
